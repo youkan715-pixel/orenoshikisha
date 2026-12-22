@@ -29,9 +29,9 @@ function conductor(tex, uni) {
 
 export function createStage(canvas) {
   const rd = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }), sc = new T.Scene(), cam = new T.PerspectiveCamera(60, 1, .1, 300), tex = glowTex(); let maxPx = Math.min(devicePixelRatio, 2), px = maxPx;
-  const world = createWorld(sc, rd, PART_COLOR), rig = world.rig, man = conductor(tex, world.uni), names = ['T1', 'T2', 'Bar', 'Bs']; sc.add(man);
+  const world = createWorld(sc, rd, PART_COLOR), rig = world.rig, man = conductor(tex, world.uni), names = ['T1', 'T2', 'Bar', 'Bs'], unit = new T.Group(); unit.add(man); sc.add(unit); /* unit = 輪と指揮者。横画面では縮めて画面の中央へ動かす */
   // 輪
-  const ring = new T.Group(); ring.position.copy(CENTER); sc.add(ring); const ov = (c, o, extra) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, fog: false, ...extra }), put = (geo, mat, ord, par) => { const m = new T.Mesh(geo, mat); m.renderOrder = ord; par.add(m); return m; };
+  const ring = new T.Group(); ring.position.copy(CENTER); unit.add(ring); const ov = (c, o, extra) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, fog: false, ...extra }), put = (geo, mat, ord, par) => { const m = new T.Mesh(geo, mat); m.renderOrder = ord; par.add(m); return m; };
   const shade = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.62, '#fffc'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
   put(new T.RingGeometry(RAD - .6, RAD + .6, 64, 10), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 p;void main(){float d=abs(length(p)-${RAD.toFixed(2)})/.6;gl_FragColor=vec4(.04,.05,.13,.34*(1.-d*d));}` }), 20, ring);
   const slots = DIR.map((d, i) => { const c = PART_COLOR[SLOT[i][0]], s = new T.Group(); s.position.copy(d).multiplyScalar(RAD); ring.add(s); put(new T.PlaneGeometry(1.0, 1.0), ov(0x080a1c, .46, { map: shade }), 20.5, s); const fill = put(new T.CircleGeometry(.27, 32), ov(c, .16), 21, s); put(new T.RingGeometry(.265, .31, 40), ov(c, 1), 21, s); const halo = put(new T.PlaneGeometry(1.5, 1.5), ov(c, 0, { map: tex, blending: T.AdditiveBlending }), 24, s), t = put(new T.PlaneGeometry(.26, .13), ov(0xffffff, .85, { map: label(SLOT[i].at(-1)) }), 21.5, s); t.position.copy(d).multiplyScalar(.47); return { fill, halo, age: 9, held: false }; });
@@ -42,8 +42,12 @@ export function createStage(canvas) {
   const pos = (dir, v) => { const r = RAD * (.1 + .9 * v); return V(DIR[dir].x * r, DIR[dir].y * r, 0); }, size = v => .35 + .65 * clamp(v);
   const veil = put(new T.PlaneGeometry(80, 80), ov(0x0b0e22, 0), 19, ring); // 背景を暗くする幕。輪とノーツより後ろ、背景と指揮者より前
   let hit = null; const act = Object.fromEntries(names.map(n => [n, 9])), low = Object.fromEntries(names.map(n => [n, false])); let slow = 0, frames = 0; const voice = Object.fromEntries(names.map(n => [n, { act: 9, low: false }]));
-  function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; rd.setPixelRatio(px); rd.setSize(w, h, false); cam.aspect = w / h; cam.position.set(0, 2.9, 8.1); cam.fov = 60; cam.updateProjectionMatrix(); cam.lookAt(0, 3.15, -3); cam.updateMatrixWorld(); rig.position.copy(cam.position); rig.quaternion.copy(cam.quaternion); rig.updateMatrixWorld(); } addEventListener('resize', resize); resize();
-  const project = v => { const p = v.clone().add(CENTER).project(cam); return [(p.x + 1) / 2 * canvas.clientWidth, (1 - p.y) / 2 * canvas.clientHeight]; };
+  function resize() { const w = canvas.clientWidth, h = canvas.clientHeight, land = w > h; rd.setPixelRatio(px); rd.setSize(w, h, false); cam.position.set(0, 2.9, 8.1); cam.fov = 60;
+    /* 横画面: 縦画面の絵を横幅いっぱいに広げ、合唱団のあたりの帯だけを映す */
+    if (land) { const H = w / .48; cam.setViewOffset(w, H, 0, Math.round(H * .42 - h / 2), w, h); } else { cam.clearViewOffset(); cam.aspect = w / h; }
+    cam.updateProjectionMatrix(); cam.lookAt(0, 3.15, -3); cam.updateMatrixWorld(); rig.position.copy(cam.position); rig.quaternion.copy(cam.quaternion); rig.updateMatrixWorld();
+    unit.scale.setScalar(1); unit.position.set(0, 0, 0); if (land) for (let i = 0; i < 3; i++) { const c = project(V(0, 0, 0)), r = project(V(RAD, 0, 0))[0] - c[0], s0 = unit.scale.x, s = s0 * h * .33 / r, u = r / (RAD * s0); unit.position.add(V((w / 2 - c[0]) / u, (c[1] - h / 2) / u, 0)).addScaledVector(CENTER, s0 - s); unit.scale.setScalar(s); } } addEventListener('resize', resize); resize();
+  function project(v) { unit.updateMatrixWorld(true); const p = ring.localToWorld(v.clone()).project(cam); return [(p.x + 1) / 2 * canvas.clientWidth, (1 - p.y) / 2 * canvas.clientHeight]; }
   return {
     // 押した場所から方向を決める。輪の中心近くは無効
     dirAt(x, y) { const c = project(V(0, 0, 0)), e = project(V(RAD, 0, 0)), dx = x - c[0], dy = c[1] - y; if (Math.hypot(dx, dy) < (e[0] - c[0]) * .5) return -1; return (Math.round(Math.atan2(dx, dy) / (Math.PI / 4)) + 8) % 8; },

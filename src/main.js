@@ -85,6 +85,6 @@ function frame(now) {
   const aim = (G.recent.reduce((a, b) => a + b, 0) + .7 * (8 - G.recent.length)) / 8; G.power += (aim - G.power) * Math.min(1, dt * 1.5); // 響き：直前8個の出来
   G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
 }
-const place = () => { $('judge').style.top = `${stage.slotAt(0)[1] - 74}px`; }; /* 判定の文字は輪の上。中はノーツの通り道 */ addEventListener('resize', place); place(); requestAnimationFrame(frame);
+const place = () => { $('judge').style.top = `${innerWidth > innerHeight ? stage.center()[1] - 15 : stage.slotAt(0)[1] - 74}px`; }; /* 判定の文字は輪の上。中はノーツの通り道 */ addEventListener('resize', place); place(); requestAnimationFrame(frame);
 say('曲を読み込んでいます…'); await home(); await addBundled(); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
 window.game = { get G() { return G; }, get player() { return player; }, stage };
