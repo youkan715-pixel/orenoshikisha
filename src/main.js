@@ -1,4 +1,4 @@
-import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, saveSong, removeSong, settings, best, saveBest, bundled } from './store.js';
+import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, hasSong, saveSong, removeSong, REMOVED, settings, best, saveBest, bundled } from './store.js';
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), stage = createStage($('cv')), LEAD = [2.1, 1.6, 1.2], SPEED = ['ゆっくり', 'ふつう', '速い'], LV = { easy: 'やさしい', hard: 'むずかしい' };
 let player = null, G = null; // G: 演奏中の状態
 const show = id => { for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id; $('hud').hidden = !!id; };
@@ -8,16 +8,33 @@ async function getPlayer() { player ??= new Player(); player.cal = settings.cal;
 
 // ---------- 曲の一覧 ----------
 async function home() {
-  G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; let songs = [];
-  try { songs = await listSongs(); } catch { say('端末の保存場所を開けませんでした。シークレットモードでは保存できません。', true); }
-  const box = $('songs'); box.replaceChildren(); if (!songs.length) box.append(el('p', 'まだ曲がありません。曲ファイルを追加してください。'));
-  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of ['easy', 'hard']) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
+  G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; 
+  const songs = await listSongs(), box = $('songs'); box.replaceChildren();
+  if (!songs.length && !loading) { const b = el('button', '曲を読み込む', 'main'); b.onclick = () => addBundled(true); box.append(b); }
+  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of ['easy', 'hard']) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
 }
-async function addSong(text) { const s = parseSong(text); await saveSong(s); say(`「${s.title}」を追加しました。`); return s; }
-// アプリに付けた曲。版が変わった時だけ読む。電波がない時は、端末に入っている曲で遊ぶ
-async function addBundled() {
-  let list; try { const r = await fetch('songs/list.json', { cache: 'no-cache' }); if (!r.ok) return; list = await r.json(); } catch { return; }
-  for (const { id, file, v } of list) { if (bundled.get(id) === v) continue; say('曲を読み込んでいます…'); try { const r = await fetch(`${file}?v=${v}`); if (!r.ok) throw 0; await saveSong(parseSong(await r.text())); bundled.set(id, v); say(''); await home(); } catch { say('曲を読み込めませんでした。電波のよい所で開き直してください。', true); } }
+async function addSong(text) { const s = parseSong(text), kept = await saveSong(s); say(`「${s.title}」を追加しました。${kept ? '' : NOKEEP}`); return s; }
+// アプリに付けた曲。版が変わった時と、端末から消えていた時に読む。電波がない時は、端末に入っている曲で遊ぶ
+const NOKEEP = 'この開き方では端末に保存できないので、次に開いた時にもう一度読み込みます。';
+let loading = true;
+async function download(url, size, onPart) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const rd = r.body.getReader(), dec = new TextDecoder(); let text = '', n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) return text + dec.decode(); n += value.length; text += dec.decode(value, { stream: true }); onPart(Math.min(99, Math.floor(n / size * 100))); }
+}
+async function addBundled(again) {
+  loading = true; let failed = false, note = ''; if (again) { say('曲を読み込んでいます…'); $('songs').replaceChildren(); }
+  try {
+    const r = await fetch('songs/list.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    for (const { id, file, v, size } of await r.json()) {
+      const had = bundled.get(id); if (!again && (had === REMOVED || (had === v && await hasSong(id)))) continue;
+      say('曲を読み込んでいます…'); const song = parseSong(await download(`${file}?v=${v}`, size, p => say(`曲を読み込んでいます… ${p}%`)));
+      if (await saveSong(song)) bundled.set(id, v); else note = NOKEEP;
+    }
+  } catch { failed = true; }
+  loading = false; const none = !(await listSongs()).length;
+  if (!G && !$('p-list').hidden) await home();
+  say(failed && none ? '曲を読み込めませんでした。電波のよい所で、下のボタンを押してください。' : note, failed && none);
 }
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; say('読み込んでいます…'); try { await addSong(await f.text()); await home(); } catch (err) { say(err.message || '曲を追加できませんでした。', true); } };
 $('b-speed').onclick = () => { settings.speed = (settings.speed + 1) % 3; $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; };
@@ -54,7 +71,7 @@ $('retry').onclick = $('again').onclick = () => { const { song, lv } = G; begin(
 function beatAt(t) { const b = G.song.beats; if (!b.length) return { i: 0, of: 2, phase: 0, len: 1 }; let i = G.bi; if (b[i]?.t > t) i = 0; while (i + 1 < b.length && b[i + 1].t <= t) i++; G.bi = i; const len = (b[i + 1]?.t ?? b[i].t + 1) - b[i].t; let ph = (t - b[i].t) / len, k = b[i].i; if (t < b[0].t) { const n = Math.floor(t); k = ((n % 2) + 2) % 2; ph = t - n; } return { i: k, of: b[i].of, phase: Math.min(1, Math.max(0, ph)), len }; }
 function finish() { player.stop(); const r = G.judge.result(), newBest = !G.auto && saveBest(G.song.id, G.lv, r.score); G.paused = true; $('r-title').textContent = `${G.song.title}（${LV[G.lv]}）`; $('r-score').textContent = r.score.toLocaleString(); $('r-best').textContent = newBest ? '自己最高です' : `自己最高 ${best(G.song.id, G.lv).toLocaleString()}`; $('r-comment').textContent = comment(r); $('r-count').replaceChildren(...[`ぴったり ${r.perfect}`, `よい ${r.good}`, `外し ${r.miss}`, `最大 ${r.maxCombo} つなぎ`].flatMap(x => [el('span', x), ' '])); $('r-parts').replaceChildren(...[['T1', 'トップテナー'], ['T2', 'セカンドテナー'], ['Bar', 'バリトン'], ['Bs', 'バス'], ['P', 'ピアノ']].filter(([k]) => r.byPart[k]).map(([k, n]) => { const p = r.byPart[k], tr = el('tr'), ms = p.hit ? Math.round(p.delta / p.hit * 1000) : null; tr.append(el('td', n), el('td', `${p.hit} / ${p.total}`), el('td', ms === null ? '' : ms === 0 ? 'なし' : `${Math.abs(ms)}ミリ秒 ${ms > 0 ? '遅い' : '早い'}`)); return tr; })); show('p-result'); }
 
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
@@ -69,5 +86,5 @@ function frame(now) {
   G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
 }
 const place = () => { const c = stage.center(); $('judge').style.top = `${c[1] - 118}px`; }; addEventListener('resize', place); place(); requestAnimationFrame(frame);
-await home(); await addBundled(); if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
+say('曲を読み込んでいます…'); await home(); await addBundled(); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
 window.game = { get G() { return G; }, get player() { return player; }, stage };
