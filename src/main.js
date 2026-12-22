@@ -1,0 +1,73 @@
+import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, saveSong, removeSong, settings, best, saveBest, bundled } from './store.js';
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), stage = createStage($('cv')), LEAD = [2.1, 1.6, 1.2], SPEED = ['ゆっくり', 'ふつう', '速い'], LV = { easy: 'やさしい', hard: 'むずかしい' };
+let player = null, G = null; // G: 演奏中の状態
+const show = id => { for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id; $('hud').hidden = !!id; };
+const say = (t, err) => { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; };
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+async function getPlayer() { player ??= new Player(); player.cal = settings.cal; await player.wake(); return player; }
+
+// ---------- 曲の一覧 ----------
+async function home() {
+  G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; let songs = [];
+  try { songs = await listSongs(); } catch { say('端末の保存場所を開けませんでした。シークレットモードでは保存できません。', true); }
+  const box = $('songs'); box.replaceChildren(); if (!songs.length) box.append(el('p', 'まだ曲がありません。曲ファイルを追加してください。'));
+  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of ['easy', 'hard']) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
+}
+async function addSong(text) { const s = parseSong(text); await saveSong(s); say(`「${s.title}」を追加しました。`); return s; }
+// アプリに付けた曲。版が変わった時だけ読む。電波がない時は、端末に入っている曲で遊ぶ
+async function addBundled() {
+  let list; try { const r = await fetch('songs/list.json', { cache: 'no-cache' }); if (!r.ok) return; list = await r.json(); } catch { return; }
+  for (const { id, file, v } of list) { if (bundled.get(id) === v) continue; say('曲を読み込んでいます…'); try { const r = await fetch(`${file}?v=${v}`); if (!r.ok) throw 0; await saveSong(parseSong(await r.text())); bundled.set(id, v); say(''); await home(); } catch { say('曲を読み込めませんでした。電波のよい所で開き直してください。', true); } }
+}
+$('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; say('読み込んでいます…'); try { await addSong(await f.text()); await home(); } catch (err) { say(err.message || '曲を追加できませんでした。', true); } };
+$('b-speed').onclick = () => { settings.speed = (settings.speed + 1) % 3; $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; };
+
+// ---------- タイミング調整 ----------
+let cal = null, afterCal = null;
+function openCal(next) { afterCal = next || null; cal = null; show('p-cal'); $('pad').textContent = 'たたいて始める'; $('calmsg').textContent = settings.cal === null ? '' : `いまの調整値：${Math.round(settings.cal * 1000)}ミリ秒`; }
+$('b-cal').onclick = () => openCal(); $('calback').onclick = () => { cal = null; home(); };
+$('pad').addEventListener('pointerdown', async e => {
+  const stamp = e.timeStamp; if (cal?.done) { cal = null; const n = afterCal; afterCal = null; return n ? n() : home(); }
+  if (!cal) { const p = await getPlayer(); cal = { t0: p.ctx.currentTime + .7, taps: [] }; for (let i = 0; i < 12; i++) p.click(cal.t0 + i * .6, i % 4 === 0); $('pad').textContent = '聞いて…'; const me = cal; setTimeout(() => { if (cal === me) $('pad').textContent = '音に合わせてたたく'; }, 700 + 3.4 * 600); setTimeout(() => finishCal(me), 700 + 12.2 * 600); return; }
+  const t = player.now(stamp) - cal.t0, i = Math.round((t - .08) / .6); if (i >= 4 && i < 12) { cal.taps.push(t - i * .6); $('calmsg').textContent = `${cal.taps.length}回`; }
+});
+function finishCal(me) { if (cal !== me) return; const a = me.taps.sort((x, y) => x - y), m = a[a.length >> 1], spread = a.length > 2 ? a[Math.floor(a.length * .8)] - a[Math.floor(a.length * .2)] : 9; if (a.length < 5 || spread > .12) { cal = null; $('calmsg').textContent = 'うまく測れませんでした。もう一度、音をよく聞いてたたいてください。'; $('pad').textContent = 'たたいて始める'; return; } settings.cal = Math.min(.5, Math.max(-.05, m)); player.cal = settings.cal; me.done = true; $('calmsg').textContent = `調整できました（${Math.round(settings.cal * 1000)}ミリ秒）。`; $('pad').textContent = '次へ'; }
+
+// ---------- 演奏 ----------
+async function begin(song, lv) {
+  if (settings.cal === null && !q.has('auto')) return openCal(() => begin(song, lv));
+  show('p-list'); say('曲を準備しています…'); try { const p = await getPlayer(); if (p.song !== song) { await p.load(song); p.song = song; } } catch { return say('曲の音を読み込めませんでした。曲ファイルを追加し直してください。', true); }
+  try { await stage.prepare(song.scenes, song.length); } catch (e) { stage.prepare().catch(() => {}); return say(e.message || '背景の絵を読み込めませんでした。', true); } say('');
+  const notes = song.charts[lv]; G = { song, lv, notes, judge: createJudge(notes), state: new Map(), from: 0, bi: 0, li: -1, fingers: new Map(), auto: q.has('auto'), skip: q.get('skip'), ai: 0, recent: [], power: .7 }; stage.reset(); player.resetParts(); $('lyric').textContent = $('judge').textContent = ''; $('score').textContent = '0'; show(null); play(0, 2.2);
+}
+function play(pos, lead, count) { G.paused = false; G.pos = pos; player.start(pos, lead); G.count = count ? { n: count, step: lead / count } : null; if (count) for (let i = 0; i < count; i++) player.click(player.ctx.currentTime + i * lead / count, i === 0); }
+function apply(evs) { for (const e of evs) { if (e.type === 'holdEnd') { stage.hold(e.note.dir, false); G.state.set(e.note, 'done'); continue; } const ok = e.type !== 'miss'; G.recent = [...G.recent, { perfect: 1, good: .6, miss: 0 }[e.type]].slice(-8); G.state.set(e.note, ok && e.note.kind === 'hold' ? 'held' : ok ? 'done' : 'miss'); if (ok) { stage.good(e.note); if (e.note.kind === 'hold') stage.hold(e.note.dir, true); } else stage.bad(e.note); if (e.note.part !== 'P') player.setPart(e.note.part, ok); $('judge').textContent = { perfect: 'ぴったり', good: e.delta > 0 ? 'よい（遅い）' : 'よい（早い）', miss: '外し' }[e.type]; $('judge').style.color = { perfect: '#ffe2a0', good: '#fff', miss: '#ffb4a4' }[e.type]; G.jt = performance.now(); $('score').textContent = G.judge.combo > 4 ? `${G.judge.combo} つなぎ` : ''; } }
+const press = (dir, stamp) => { if (!G || G.paused || dir < 0) return; stage.tap(dir); apply(G.judge.press(dir, player.time(stamp))); }, release = (dir, stamp) => { if (G && !G.paused && dir >= 0) apply(G.judge.release(dir, player.time(stamp))); };
+const cv = $('cv'); cv.addEventListener('pointerdown', e => { if (!G) return; e.preventDefault(); const b = cv.getBoundingClientRect(), d = stage.dirAt(e.clientX - b.left, e.clientY - b.top); G.fingers.set(e.pointerId, d); press(d, e.timeStamp); });
+const lift = e => { if (!G?.fingers.has(e.pointerId)) return; const d = G.fingers.get(e.pointerId); G.fingers.delete(e.pointerId); if (![...G.fingers.values()].includes(d)) release(d, e.timeStamp); }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift); cv.addEventListener('contextmenu', e => e.preventDefault());
+const KEYS = { Numpad8: 0, Numpad9: 1, Numpad6: 2, Numpad3: 3, Numpad2: 4, Numpad1: 5, Numpad4: 6, Numpad7: 7, KeyW: 0, KeyE: 1, KeyD: 2, KeyC: 3, KeyX: 4, KeyZ: 5, KeyA: 6, KeyQ: 7 };
+addEventListener('keydown', e => { if (e.repeat || !G) return; if (e.code === 'Escape') return pause(); if (e.code in KEYS) press(KEYS[e.code], e.timeStamp); }); addEventListener('keyup', e => { if (e.code in KEYS) release(KEYS[e.code], e.timeStamp); });
+function pause() { if (!G || G.paused) return; G.resumeAt = Math.max(0, G.pos, player.time()); G.paused = true; player.stop(); G.fingers.clear(); apply(G.judge.settleHolds()); $('count').textContent = ''; show('p-pause'); $('resume').focus(); }
+$('pause').onclick = pause; document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+$('resume').onclick = async () => { await player.wake(); show(null); const b = beatAt(G.resumeAt); play(G.resumeAt, b.len * 3, 3); };
+$('retry').onclick = $('again').onclick = () => { const { song, lv } = G; begin(song, lv); }; $('quit').onclick = $('tolist').onclick = home;
+function beatAt(t) { const b = G.song.beats; if (!b.length) return { i: 0, of: 2, phase: 0, len: 1 }; let i = G.bi; if (b[i]?.t > t) i = 0; while (i + 1 < b.length && b[i + 1].t <= t) i++; G.bi = i; const len = (b[i + 1]?.t ?? b[i].t + 1) - b[i].t; let ph = (t - b[i].t) / len, k = b[i].i; if (t < b[0].t) { const n = Math.floor(t); k = ((n % 2) + 2) % 2; ph = t - n; } return { i: k, of: b[i].of, phase: Math.min(1, Math.max(0, ph)), len }; }
+function finish() { player.stop(); const r = G.judge.result(), newBest = !G.auto && saveBest(G.song.id, G.lv, r.score); G.paused = true; $('r-title').textContent = `${G.song.title}（${LV[G.lv]}）`; $('r-score').textContent = r.score.toLocaleString(); $('r-best').textContent = newBest ? '自己最高です' : `自己最高 ${best(G.song.id, G.lv).toLocaleString()}`; $('r-comment').textContent = comment(r); $('r-count').replaceChildren(...[`ぴったり ${r.perfect}`, `よい ${r.good}`, `外し ${r.miss}`, `最大 ${r.maxCombo} つなぎ`].flatMap(x => [el('span', x), ' '])); $('r-parts').replaceChildren(...[['T1', 'トップテナー'], ['T2', 'セカンドテナー'], ['Bar', 'バリトン'], ['Bs', 'バス'], ['P', 'ピアノ']].filter(([k]) => r.byPart[k]).map(([k, n]) => { const p = r.byPart[k], tr = el('tr'), ms = p.hit ? Math.round(p.delta / p.hit * 1000) : null; tr.append(el('td', n), el('td', `${p.hit} / ${p.total}`), el('td', ms === null ? '' : ms === 0 ? 'なし' : `${Math.abs(ms)}ミリ秒 ${ms > 0 ? '遅い' : '早い'}`)); return tr; })); show('p-result'); }
+
+navigator.serviceWorker?.register('sw.js').catch(() => {});
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
+  if (!G) return stage.render(now / 1000, dt, { beat: { i: Math.floor(now / 1000) % 2, of: 2, phase: now / 1000 % 1 } });
+  if (G.paused) return G.view && stage.render(G.view[0], 0, G.view[1]); const t = player.time(), lead = LEAD[settings.speed];
+  if (G.auto) while (G.ai < G.notes.length && G.notes[G.ai].t <= t) { const n = G.notes[G.ai++]; if (n.part !== G.skip) { stage.tap(n.dir); apply(G.judge.press(n.dir, n.t)); } }
+  apply(G.judge.advance(t)); while (G.from < G.notes.length && G.notes[G.from].t + G.notes[G.from].dur < t - .3) G.from++;
+  const vis = []; for (let i = G.from; i < G.notes.length && G.notes[i].t < t + lead; i++) { const n = G.notes[i], s = G.state.get(n); if (!s || s === 'held') vis.push({ note: n, held: s === 'held' }); }
+  const L = G.song.lyrics; let li = G.li; while (li + 1 < L.length && L[li + 1].t <= t) li++; if (li !== G.li) { G.li = li; $('lyric').textContent = L[li].text; }
+  $('judge').style.opacity = Math.max(0, 1 - (now - (G.jt || 0)) / 500); if (G.count) { const n = Math.ceil((G.pos - t) / G.count.step); $('count').textContent = n > 0 && n <= G.count.n ? n : ''; if (n <= 0) G.count = null; }
+  const aim = (G.recent.reduce((a, b) => a + b, 0) + .7 * (8 - G.recent.length)) / 8; G.power += (aim - G.power) * Math.min(1, dt * 1.5); // 響き：直前8個の出来
+  G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
+}
+const place = () => { const c = stage.center(); $('judge').style.top = `${c[1] - 118}px`; }; addEventListener('resize', place); place(); requestAnimationFrame(frame);
+await home(); await addBundled(); if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
+window.game = { get G() { return G; }, get player() { return player; }, stage };

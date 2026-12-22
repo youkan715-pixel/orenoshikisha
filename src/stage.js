@@ -1,0 +1,61 @@
+// 3Dの画面。曲の時刻をもらって描くだけで、時計は持たない。背景は world.js、ここは指揮者・輪・ノーツ。
+import * as T from 'three'; import { createWorld } from './world.js';
+const BASE = new URL('../bg/', import.meta.url).href;
+export const PART_COLOR = { T1: 0xffb347, T2: 0xff5f86, Bar: 0x3fd9c4, Bs: 0x7d8bff, P: 0xf4f1ea };
+const SLOT = [['T2'], ['Bar', 'Br'], ['Bar', 'Br'], ['Bs'], ['Bs'], ['T1'], ['T1'], ['T2']], RAD = 1.55, CENTER = new T.Vector3(0, 1.35, 0), UP = new T.Vector3(0, 1, 0);
+const V = (x, y, z) => new T.Vector3(x, y, z), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const DIR = Array.from({ length: 8 }, (_, i) => V(Math.sin(i * Math.PI / 4), Math.cos(i * Math.PI / 4), 0));
+const limbG = new T.CylinderGeometry(1, 1, 1, 8);
+const limb = (m, a, b) => { m.position.copy(a).add(b).multiplyScalar(.5); m.scale.y = a.distanceTo(b); m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
+function glowTex() { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.25, '#fff9'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); }
+function label(s) { const c = document.createElement('canvas'); c.width = 96; c.height = 48; const x = c.getContext('2d'); x.font = '700 34px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText(s, 48, 25); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; }
+const [MJ, MB] = await Promise.all([fetch(BASE + 'man.json').then(r => r.json()), fetch(BASE + 'man.bin').then(r => r.arrayBuffer())]);
+function conductor(tex, uni) {
+  const g = new T.Group(), ib = new T.InterleavedBuffer(new Float32Array(MB, 0, MJ.verts * 11), 11), geo = new T.BufferGeometry(); for (const [n, s, o] of [['position', 3, 0], ['uv', 2, 3], ['bi', 3, 5], ['bw', 3, 8]]) geo.setAttribute(n, new T.InterleavedBufferAttribute(ib, s, o)); geo.setIndex(new T.BufferAttribute(new Uint32Array(MB, MJ.verts * 44, MJ.index), 1));
+  const bones = Array.from({ length: 10 }, () => new T.Matrix4()), skin = new T.Mesh(geo, new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...uni, b: { value: bones } }, vertexShader: 'uniform mat4 b[10];attribute vec3 bi;attribute vec3 bw;varying vec2 u;void main(){u=uv;vec4 p=vec4(position,1.);vec4 q=b[int(bi.x+.5)]*p*bw.x+b[int(bi.y+.5)]*p*bw.y+b[int(bi.z+.5)]*p*bw.z;gl_Position=projectionMatrix*modelViewMatrix*vec4(q.xyz,1.);}', fragmentShader: 'uniform sampler2D mapA,mapB;uniform float w;uniform vec3 k;varying vec2 u;void main(){gl_FragColor=vec4(mix(texture2D(mapA,u).rgb,texture2D(mapB,u).rgb,w)*k,1.);}' })); skin.frustumCulled = false; g.add(skin);
+  const baton = new T.Mesh(new T.CylinderGeometry(.004, .008, 1, 6), new T.MeshBasicMaterial({ color: 0xfff3d0, fog: false })); g.add(baton); const tip = new T.Sprite(new T.SpriteMaterial({ map: tex, color: 0xffe2a0, blending: T.AdditiveBlending, depthWrite: false })); tip.scale.setScalar(.3); tip.renderOrder = 16; g.add(tip);
+  const J = Object.fromEntries(Object.entries(MJ.joints).map(([k, v]) => [k, v.map(p => V(...p))])), q = new T.Quaternion(), aimBone = (i, rest, at, from, to) => { q.setFromUnitVectors(from.clone().normalize(), to.clone().normalize()); bones[i].makeRotationFromQuaternion(q).setPosition(at.clone().sub(rest.clone().applyQuaternion(q))); return q.clone(); };
+  // 手の位置から、肩・ひじ・手首の曲がりを解く
+  const set = (s, hand, dir) => { const k = s > 0 ? 'R' : 'L', o = s > 0 ? 6 : 2, [C, S0, E0, H0, K0] = J[k], a = S0.distanceTo(E0), b = E0.distanceTo(H0), up = clamp((hand.y - 1.45) / .5) * .32, S = S0.clone().sub(C).applyAxisAngle(V(0, 0, 1), s * up).add(C); aimBone(o, C, C, S0.clone().sub(C), S.clone().sub(C));
+    const wr = hand.clone().addScaledVector(dir, -.07), d = wr.sub(S), L = Math.min(d.length(), (a + b) * .985); d.normalize(); const x = (a * a - b * b + L * L) / (2 * L), pole = V(s * .62, -.75, .1); pole.addScaledVector(d, -pole.dot(d)).normalize(); const E = S.clone().addScaledVector(d, x).addScaledVector(pole, Math.sqrt(Math.max(1e-4, a * a - x * x))), H = S.clone().addScaledVector(d, L); aimBone(o + 1, S0, S, E0.clone().sub(S0), E.clone().sub(S)); aimBone(o + 2, E0, E, H0.clone().sub(E0), H.clone().sub(E)); const f = H.clone().sub(E).normalize().lerp(dir, .45).normalize(); aimBone(o + 3, H0, H, K0.clone().sub(H0), f); return H.addScaledVector(f, .085); };
+  const PAT = { 2: [V(.36, 1.1, -.36), V(.52, 1.26, -.34)], 3: [V(.34, 1.1, -.36), V(.6, 1.2, -.3), V(.46, 1.34, -.34)] }, r = V(.4, 1.2, -.3), l = V(-.4, 1.2, -.3), aim = V(0, 1, -.3).normalize(), look = V(0, 0, -1), palm = V(0, .5, -1).normalize();
+  g.userData.update = (dt, beat, hit) => { skin.visible = !!uni.mapA.value; baton.material.color.setHex(0xfff3d0).multiplyScalar(.25 + .75 * Math.min(1, uni.k.value.x));
+    const P = PAT[beat.of] || PAT[2], a = P[beat.i % P.length], b = P[(beat.i + 1) % P.length], w = beat.phase, h = a.clone().lerp(b, smooth(w)); h.y += Math.sin(Math.PI * w) * .3; const m = V(-h.x, h.y - .04, h.z), to = V(-.25, .85, -.35), lk = V(0, -.03, -1);
+    if (hit) { const k = 1 - smooth(hit.age / .38), d = DIR[hit.dir]; h.lerp(V(.2, 1.40, -.14).addScaledVector(d, .60), k); to.lerp(d, k); lk.x += d.x * .5 * k; lk.y += d.y * .18 * k; if (d.x < -.3) m.lerp(V(-.25, 1.40, -.12).addScaledVector(d, .58), k); }
+    const e = 1 - Math.exp(-dt * 26), e2 = 1 - Math.exp(-dt * 9); r.lerp(h, e); l.lerp(m, e); aim.lerp(to.normalize(), e).normalize(); look.lerp(lk, e2); const N = J.head[0]; aimBone(1, N, N, V(0, 0, -1), look);
+    const hr = set(1, r, aim.clone().multiplyScalar(.6).add(V(0, 0, -.6)).normalize()), te = hr.clone().addScaledVector(aim, .5); set(-1, l, palm); limb(baton, hr, te); tip.position.copy(te); g.rotation.z = -.02 * Math.cos(Math.PI * w);
+  }; return g;
+}
+
+export function createStage(canvas) {
+  const rd = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }), sc = new T.Scene(), cam = new T.PerspectiveCamera(60, 1, .1, 300), tex = glowTex(); let maxPx = Math.min(devicePixelRatio, 2), px = maxPx;
+  const world = createWorld(sc, rd, PART_COLOR), rig = world.rig, man = conductor(tex, world.uni), names = ['T1', 'T2', 'Bar', 'Bs']; sc.add(man);
+  // 輪
+  const ring = new T.Group(); ring.position.copy(CENTER); sc.add(ring); const ov = (c, o, extra) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, fog: false, ...extra }), put = (geo, mat, ord, par) => { const m = new T.Mesh(geo, mat); m.renderOrder = ord; par.add(m); return m; };
+  const shade = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.62, '#fffc'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+  put(new T.RingGeometry(RAD - .6, RAD + .6, 64, 10), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 p;void main(){float d=abs(length(p)-${RAD.toFixed(2)})/.6;gl_FragColor=vec4(.04,.05,.13,.34*(1.-d*d));}` }), 20, ring);
+  const slots = DIR.map((d, i) => { const c = PART_COLOR[SLOT[i][0]], s = new T.Group(); s.position.copy(d).multiplyScalar(RAD); ring.add(s); put(new T.PlaneGeometry(1.0, 1.0), ov(0x080a1c, .46, { map: shade }), 20.5, s); const fill = put(new T.CircleGeometry(.27, 32), ov(c, .16), 21, s); put(new T.RingGeometry(.265, .31, 40), ov(c, 1), 21, s); const halo = put(new T.PlaneGeometry(1.5, 1.5), ov(c, 0, { map: tex, blending: T.AdditiveBlending }), 24, s), t = put(new T.PlaneGeometry(.26, .13), ov(0xffffff, .85, { map: label(SLOT[i].at(-1)) }), 21.5, s); t.position.copy(d).multiplyScalar(.47); return { fill, halo, age: 9, held: false }; });
+  const headG = new T.CircleGeometry(.235, 32), rimG = new T.RingGeometry(.225, .275, 36), POOL = 40; const pool = Array.from({ length: POOL }, () => { const g = new T.Group(), tail = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array(12), 3)).setIndex([0, 1, 2, 1, 3, 2]), ov(0xffffff, .5, { side: T.DoubleSide })); tail.frustumCulled = false; tail.renderOrder = 22; ring.add(tail, g); return { g, tail, head: put(headG, ov(0xffffff, 1), 23, g), rim: put(rimG, ov(0xfffaf0, 1), 23.2, g) }; });
+  const pos = (dir, v) => { const r = RAD + 5 * (1 - v), z = -24 * (1 - v); return V(DIR[dir].x * r, DIR[dir].y * r, z); };
+  let hit = null; const act = Object.fromEntries(names.map(n => [n, 9])), low = Object.fromEntries(names.map(n => [n, false])); let slow = 0, frames = 0; const voice = Object.fromEntries(names.map(n => [n, { act: 9, low: false }]));
+  function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; rd.setPixelRatio(px); rd.setSize(w, h, false); cam.aspect = w / h; cam.position.set(0, 2.9, 8.1); cam.fov = 60; cam.updateProjectionMatrix(); cam.lookAt(0, 3.15, -3); cam.updateMatrixWorld(); rig.position.copy(cam.position); rig.quaternion.copy(cam.quaternion); rig.updateMatrixWorld(); } addEventListener('resize', resize); resize();
+  const project = v => { const p = v.clone().add(CENTER).project(cam); return [(p.x + 1) / 2 * canvas.clientWidth, (1 - p.y) / 2 * canvas.clientHeight]; };
+  return {
+    // 押した場所から方向を決める。輪の中心近くは無効
+    dirAt(x, y) { const c = project(V(0, 0, 0)), e = project(V(RAD, 0, 0)), dx = x - c[0], dy = c[1] - y; if (Math.hypot(dx, dy) < (e[0] - c[0]) * .5) return -1; return (Math.round(Math.atan2(dx, dy) / (Math.PI / 4)) + 8) % 8; },
+    slotAt: d => project(DIR[d].clone().multiplyScalar(RAD)), center: () => project(V(0, 0, 0)),
+    tap(dir) { hit = { dir, age: 0 }; if (slots[dir].age > .2) slots[dir].age = .2; }, hold(dir, on) { slots[dir].held = on; },
+    good(n) { slots[n.dir].age = 0; if (act[n.part] !== undefined) { act[n.part] = 0; low[n.part] = false; } }, bad(n) { if (low[n.part] !== undefined) low[n.part] = true; },
+    reset() { hit = null; for (const s of slots) { s.age = 9; s.held = false; } for (const n of names) { act[n] = 9; low[n] = false; } },
+    render(t, dt, { notes = [], lead = 1.6, beat = { i: 0, of: 2, phase: 0 }, power = .6 }) {
+      if (hit && (hit.age += dt) > .5) hit = null; man.userData.update(dt, beat, hit);
+      for (const s of slots) { s.age += dt; const q = s.held ? 1 : clamp(1 - s.age / .35); s.fill.material.opacity = .16 + .6 * q; s.halo.material.opacity = .9 * q; s.halo.scale.setScalar(1 + (s.held ? .15 * Math.sin(t * 14) : (1 - q) * .5)); }
+      let k = 0; for (const { note: n, held } of notes) { if (k >= POOL) break; const o = pool[k++], v = clamp(1 - (n.t - t) / lead, -.2, 1.06), al = smooth(v / .22), col = PART_COLOR[n.part]; o.g.visible = !held && v < 1.05; o.g.position.copy(pos(n.dir, Math.min(v, 1.05))); o.g.scale.setScalar(1 + (1 - Math.min(v, 1)) * .8); o.head.material.color.setHex(col); o.head.material.opacity = o.rim.material.opacity = al; o.tail.visible = n.kind === 'hold' && v > 0;
+        if (o.tail.visible) { const a = pos(n.dir, held ? 1 : Math.min(1, v)), b = pos(n.dir, clamp(1 - (n.t + n.dur - t) / lead)), d = V(DIR[n.dir].y, -DIR[n.dir].x, 0).multiplyScalar(.13), p = o.tail.geometry.attributes.position; [[a, 1], [a, -1], [b, 1], [b, -1]].forEach(([q, s], i) => p.setXYZ(i, q.x + d.x * s, q.y + d.y * s, q.z)); p.needsUpdate = true; o.tail.material.color.setHex(col); o.tail.material.opacity = held ? .8 : .5 * al; } }
+      for (; k < POOL; k++) pool[k].g.visible = pool[k].tail.visible = false;
+      for (const n of names) { act[n] += dt; voice[n].act = act[n]; voice[n].low = low[n]; }
+      world.render(t, { beat, power }, voice); rd.render(sc, cam);
+      if (dt > .024) slow++; if (++frames === 90) { if (slow > 40 && px > 1) { px = Math.max(1, px - .35); resize(); } frames = slow = 0; } // 重い端末では細かさを下げる
+    }, get pixel() { return px; }, info: rd.info, world, prepare: (scenes, length) => world.prepare(scenes, length),
+  };
+}
