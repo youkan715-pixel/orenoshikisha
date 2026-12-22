@@ -25,6 +25,7 @@ button:active,.file:active{background:#fff2}.main{background:var(--ink);color:va
 .plain{border:0;text-decoration:underline;text-underline-offset:4px;min-height:44px;padding:6px}
 #pad{flex:1;min-height:220px;border:2px solid var(--gold);font-size:22px;touch-action:none}
 .big{font-size:52px;line-height:1.1;font-variant-numeric:tabular-nums}table{border-collapse:collapse;width:100%}td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;font-weight:400}td:first-child,th:first-child{text-align:left}
+@media (orientation:landscape){#frame{max-width:none}#lyric{left:calc(env(safe-area-inset-left) + 14px);right:auto;width:calc(50vw - 50vh - 20px);top:50%;transform:translateY(-50%);font-size:clamp(15px,2.5vw,21px);word-break:keep-all;overflow-wrap:anywhere}.panel{padding-left:max(22px,calc(50vw - 300px));padding-right:max(22px,calc(50vw - 300px))}}
 </style>
 <script type="importmap">{"imports":{"three":"./three/three.module.js"}}</script></head>
 <body><main id="frame"><canvas id="cv"></canvas>
