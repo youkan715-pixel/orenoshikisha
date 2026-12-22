@@ -1,6 +1,6 @@
 // 電波がなくても開けるようにする。つながる時は新しいファイルを使い、だめなら保存分を返す。曲ファイルには手を出さない。
 importScripts('bg/files.js'); // 背景の絵の一覧 BG。詰め込みの道具が書き出す
-const CACHE = 'shikisha-v11';
+const CACHE = 'shikisha-v13';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon.png', 'src/main.js', 'src/song.js', 'src/judge.js', 'src/audio.js', 'src/stage.js', 'src/world.js', 'src/store.js', 'three/three.module.js', 'three/three.core.js', ...BG];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('shikisha-v') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
