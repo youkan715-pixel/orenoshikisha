@@ -9,7 +9,7 @@ async function getPlayer() { player ??= new Player(); player.cal = settings.cal;
 // ---------- 曲の一覧 ----------
 async function home() {
   G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); showSpeed(); 
-  const songs = await listSongs(), box = $('songs'); box.replaceChildren();
+  const songs = (await listSongs()).sort((a, b) => (a.no ?? 99) - (b.no ?? 99)) /* 劇の中の順（M0, M1, …） */, box = $('songs'); box.replaceChildren();
   if (!songs.length && !loading) { const b = el('button', '曲を読み込む', 'main'); b.onclick = () => addBundled(true); box.append(b); }
   for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of Object.keys(LV).filter(k => s.charts[k])) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
 }
@@ -26,10 +26,12 @@ async function addBundled(again) {
   loading = true; let failed = false, note = ''; if (again) { say('曲を読み込んでいます…'); $('songs').replaceChildren(); }
   try {
     const r = await fetch('songs/list.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    for (const { id, file, v, size } of await r.json()) {
-      const had = bundled.get(id); if (!again && (had === REMOVED || (had === v && await hasSong(id)))) continue;
-      say('曲を読み込んでいます…'); const song = parseSong(await download(`${file}?v=${v}`, size, p => say(`曲を読み込んでいます… ${p}%`)));
+    const list = await r.json(); let i = 0;
+    for (const { id, file, v, size } of list) {
+      i++; const had = bundled.get(id); if (!again && (had === REMOVED || (had === v && await hasSong(id)))) continue;
+      const head = `曲を読み込んでいます…（${i}/${list.length}曲目）`; say(head); const song = parseSong(await download(`${file}?v=${v}`, size, p => say(`${head} ${p}%`)));
       if (await saveSong(song)) bundled.set(id, v); else note = NOKEEP;
+      if (!G && !$('p-list').hidden) { await home(); say(head); } /* 読めた曲から、すぐ遊べる */
     }
   } catch { failed = true; }
   loading = false; const none = !(await listSongs()).length;
