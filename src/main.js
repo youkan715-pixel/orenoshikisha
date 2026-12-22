@@ -1,5 +1,5 @@
 import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, hasSong, saveSong, removeSong, REMOVED, settings, best, saveBest, bundled } from './store.js';
-const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), stage = createStage($('cv')), LEAD = [2.1, 1.6, 1.2], SPEED = ['ゆっくり', 'ふつう', '速い'], LV = { easy: 'やさしい', hard: 'むずかしい' };
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), stage = createStage($('cv')), leadOf = s => 1.6 * 1.2 ** (5 - s), LV = { easy: 'やさしい', hard: 'むずかしい', expert: '超むずかしい' }; // ノーツが見えてから届くまでの秒。速さ5が1.6秒、1が約3.3秒、10が約0.64秒
 let player = null, G = null; // G: 演奏中の状態
 const show = id => { for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id; $('hud').hidden = !!id; };
 const say = (t, err) => { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; };
@@ -8,10 +8,10 @@ async function getPlayer() { player ??= new Player(); player.cal = settings.cal;
 
 // ---------- 曲の一覧 ----------
 async function home() {
-  G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; 
+  G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); showSpeed(); 
   const songs = await listSongs(), box = $('songs'); box.replaceChildren();
   if (!songs.length && !loading) { const b = el('button', '曲を読み込む', 'main'); b.onclick = () => addBundled(true); box.append(b); }
-  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of ['easy', 'hard']) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
+  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of Object.keys(LV).filter(k => s.charts[k])) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
 }
 async function addSong(text) { const s = parseSong(text), kept = await saveSong(s); say(`「${s.title}」を追加しました。${kept ? '' : NOKEEP}`); return s; }
 // アプリに付けた曲。版が変わった時と、端末から消えていた時に読む。電波がない時は、端末に入っている曲で遊ぶ
@@ -37,7 +37,7 @@ async function addBundled(again) {
   say(failed && none ? '曲を読み込めませんでした。電波のよい所で、下のボタンを押してください。' : note, failed && none);
 }
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; say('読み込んでいます…'); try { await addSong(await f.text()); await home(); } catch (err) { say(err.message || '曲を追加できませんでした。', true); } };
-$('b-speed').onclick = () => { settings.speed = (settings.speed + 1) % 3; $('b-speed').textContent = `ノーツの速さ：${SPEED[settings.speed]}`; };
+const showSpeed = () => { $('speed').value = settings.speed; $('speedv').textContent = settings.speed; $('dim').value = settings.dim; $('dimv').textContent = settings.dim; stage.dim(settings.dim / 10); }; $('dim').oninput = e => { settings.dim = +e.target.value; showSpeed(); }; $('speed').oninput = e => { settings.speed = +e.target.value; showSpeed(); };
 
 // ---------- タイミング調整 ----------
 let cal = null, afterCal = null;
@@ -59,7 +59,7 @@ async function begin(song, lv) {
 }
 function play(pos, lead, count) { G.paused = false; G.pos = pos; player.start(pos, lead); G.count = count ? { n: count, step: lead / count } : null; if (count) for (let i = 0; i < count; i++) player.click(player.ctx.currentTime + i * lead / count, i === 0); }
 function apply(evs) { for (const e of evs) { if (e.type === 'holdEnd') { stage.hold(e.note.dir, false); G.state.set(e.note, 'done'); continue; } const ok = e.type !== 'miss'; G.recent = [...G.recent, { perfect: 1, good: .6, miss: 0 }[e.type]].slice(-8); G.state.set(e.note, ok && e.note.kind === 'hold' ? 'held' : ok ? 'done' : 'miss'); if (ok) { stage.good(e.note); if (e.note.kind === 'hold') stage.hold(e.note.dir, true); } else stage.bad(e.note); if (e.note.part !== 'P') player.setPart(e.note.part, ok); $('judge').textContent = { perfect: 'ぴったり', good: e.delta > 0 ? 'よい（遅い）' : 'よい（早い）', miss: '外し' }[e.type]; $('judge').style.color = { perfect: '#ffe2a0', good: '#fff', miss: '#ffb4a4' }[e.type]; G.jt = performance.now(); $('score').textContent = G.judge.combo > 4 ? `${G.judge.combo} つなぎ` : ''; } }
-const press = (dir, stamp) => { if (!G || G.paused || dir < 0) return; stage.tap(dir); apply(G.judge.press(dir, player.time(stamp))); }, release = (dir, stamp) => { if (G && !G.paused && dir >= 0) apply(G.judge.release(dir, player.time(stamp))); };
+const press = (dir, stamp) => { if (!G || G.paused || dir < 0) return; stage.tap(dir); const evs = G.judge.press(dir, player.time(stamp)); player.tap(evs.length > 0); apply(evs); }, release = (dir, stamp) => { if (G && !G.paused && dir >= 0) apply(G.judge.release(dir, player.time(stamp))); };
 const cv = $('cv'); cv.addEventListener('pointerdown', e => { if (!G) return; e.preventDefault(); const b = cv.getBoundingClientRect(), d = stage.dirAt(e.clientX - b.left, e.clientY - b.top); G.fingers.set(e.pointerId, d); press(d, e.timeStamp); });
 const lift = e => { if (!G?.fingers.has(e.pointerId)) return; const d = G.fingers.get(e.pointerId); G.fingers.delete(e.pointerId); if (![...G.fingers.values()].includes(d)) release(d, e.timeStamp); }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift); cv.addEventListener('contextmenu', e => e.preventDefault());
 const KEYS = { Numpad8: 0, Numpad9: 1, Numpad6: 2, Numpad3: 3, Numpad2: 4, Numpad1: 5, Numpad4: 6, Numpad7: 7, KeyW: 0, KeyE: 1, KeyD: 2, KeyC: 3, KeyX: 4, KeyZ: 5, KeyA: 6, KeyQ: 7 };
@@ -76,8 +76,8 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
   if (!G) return stage.render(now / 1000, dt, { beat: { i: Math.floor(now / 1000) % 2, of: 2, phase: now / 1000 % 1 } });
-  if (G.paused) return G.view && stage.render(G.view[0], 0, G.view[1]); const t = player.time(), lead = LEAD[settings.speed];
-  if (G.auto) while (G.ai < G.notes.length && G.notes[G.ai].t <= t) { const n = G.notes[G.ai++]; if (n.part !== G.skip) { stage.tap(n.dir); apply(G.judge.press(n.dir, n.t)); } }
+  if (G.paused) return G.view && stage.render(G.view[0], 0, G.view[1]); const t = player.time(), lead = leadOf(settings.speed);
+  if (G.auto) while (G.ai < G.notes.length && G.notes[G.ai].t <= t) { const n = G.notes[G.ai++]; if (n.part !== G.skip) { stage.tap(n.dir); player.tap(true); apply(G.judge.press(n.dir, n.t)); } }
   apply(G.judge.advance(t)); while (G.from < G.notes.length && G.notes[G.from].t + G.notes[G.from].dur < t - .3) G.from++;
   const vis = []; for (let i = G.from; i < G.notes.length && G.notes[i].t < t + lead; i++) { const n = G.notes[i], s = G.state.get(n); if (!s || s === 'held') vis.push({ note: n, held: s === 'held' }); }
   const L = G.song.lyrics; let li = G.li; while (li + 1 < L.length && L[li + 1].t <= t) li++; if (li !== G.li) { G.li = li; $('lyric').textContent = L[li].text; }
@@ -85,6 +85,6 @@ function frame(now) {
   const aim = (G.recent.reduce((a, b) => a + b, 0) + .7 * (8 - G.recent.length)) / 8; G.power += (aim - G.power) * Math.min(1, dt * 1.5); // 響き：直前8個の出来
   G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
 }
-const place = () => { const c = stage.center(); $('judge').style.top = `${c[1] - 118}px`; }; addEventListener('resize', place); place(); requestAnimationFrame(frame);
+const place = () => { $('judge').style.top = `${stage.slotAt(0)[1] - 74}px`; }; /* 判定の文字は輪の上。中はノーツの通り道 */ addEventListener('resize', place); place(); requestAnimationFrame(frame);
 say('曲を読み込んでいます…'); await home(); await addBundled(); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
 window.game = { get G() { return G; }, get player() { return player; }, stage };

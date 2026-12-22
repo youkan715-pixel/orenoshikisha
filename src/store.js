@@ -9,7 +9,7 @@ export const hasSong = async id => mem.has(id) || (await act('readonly', s => s.
 export const saveSong = async song => { navigator.storage?.persist?.().catch(() => {}); try { await act('readwrite', s => s.put(song)); mem.delete(song.id); return true; } catch { mem.set(song.id, song); return false; } };
 export const removeSong = async id => { if (!mem.delete(id)) await act('readwrite', s => s.delete(id)); };
 const KEY = 'shikisha.', get = (k, d) => { try { return JSON.parse(localStorage.getItem(KEY + k)) ?? d; } catch { return d; } }, set = (k, v) => localStorage.setItem(KEY + k, JSON.stringify(v));
-export const settings = { get cal() { return get('cal', null); }, set cal(v) { set('cal', v); }, get speed() { return get('speed', 1); }, set speed(v) { set('speed', v); } };
+export const settings = { get cal() { return get('cal', null); }, set cal(v) { set('cal', v); }, get dim() { return get('dim', 0); }, set dim(v) { set('dim', v); }, get speed() { return get('speed10', [3, 5, 7][get('speed', 1)] ?? 5); }, set speed(v) { set('speed10', v); } /* 1〜10。前の3段階から引き継ぐ */ };
 // アプリに付けた曲を、どの版まで入れたか。自分で消した曲は REMOVED にして、勝手に戻さない
 export const REMOVED = 'removed';
 export const bundled = { get: id => get(`bundled.${id}`, ''), set: (id, v) => set(`bundled.${id}`, v) };

@@ -9,7 +9,8 @@ export function parseSong(text) {
   const lack = STEMS.filter(k => typeof s.stems?.[k] !== 'string' || !s.stems[k]); if (lack.length) throw new Error(`曲ファイルに音が足りません（${lack.join('・')}）。`);
   const okNote = n => num(n.t) && n.t >= 0 && Number.isInteger(n.dir) && n.dir >= 0 && n.dir < 8 && PARTS.includes(n.part) && (n.kind === 'tap' || n.kind === 'hold') && num(n.dur) && n.dur >= 0;
   const okText = typeof s.id === 'string' && s.id && typeof s.title === 'string' && typeof s.author === 'string' && num(s.length) && Array.isArray(s.beats) && s.beats.every(b => num(b.t) && num(b.of)) && Array.isArray(s.lyrics) && s.lyrics.every(l => num(l.t) && typeof l.text === 'string');
-  if (!okText || !['easy', 'hard'].every(k => Array.isArray(s.charts?.[k]) && s.charts[k].length && s.charts[k].every(okNote))) throw new Error('曲ファイルの中身に抜けや誤りがあります。作り直したファイルを使ってください。');
+  const okChart = c => Array.isArray(c) && c.length && c.every(okNote);
+  if (!okText || !['easy', 'hard'].every(k => okChart(s.charts?.[k])) || (s.charts.expert !== undefined && !okChart(s.charts.expert))) throw new Error('曲ファイルの中身に抜けや誤りがあります。作り直したファイルを使ってください。');
   if (s.scenes !== undefined && !(Array.isArray(s.scenes) && s.scenes.every((c, i, l) => num(c.t) && typeof c.bg === 'string' && (!i || c.t >= l[i - 1].t) && (c.cue === undefined || (Array.isArray(c.cue) && c.cue.every(num)))))) throw new Error('曲ファイルの背景の表に誤りがあります。作り直したファイルを使ってください。');
   return s;
 }
