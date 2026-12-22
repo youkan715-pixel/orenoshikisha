@@ -31,7 +31,7 @@ async function addBundled(again) {
       i++; const had = bundled.get(id); if (!again && (had === REMOVED || (had === v && await hasSong(id)))) continue;
       const head = `曲を読み込んでいます…（${i}/${list.length}曲目）`; say(head); const song = parseSong(await download(`${file}?v=${v}`, size, p => say(`${head} ${p}%`)));
       if (await saveSong(song)) bundled.set(id, v); else note = NOKEEP;
-      if (!G && !$('p-list').hidden) { await home(); say(head); } /* 読めた曲から、すぐ遊べる */
+      if (!G && !starting && !$('p-list').hidden) { await home(); say(head); } /* 読めた曲から、すぐ遊べる */
     }
   } catch { failed = true; }
   loading = false; const none = !(await listSongs()).length;
@@ -53,8 +53,12 @@ $('pad').addEventListener('pointerdown', async e => {
 function finishCal(me) { if (cal !== me) return; const a = me.taps.sort((x, y) => x - y), m = a[a.length >> 1], spread = a.length > 2 ? a[Math.floor(a.length * .8)] - a[Math.floor(a.length * .2)] : 9; if (a.length < 5 || spread > .12) { cal = null; $('calmsg').textContent = 'うまく測れませんでした。もう一度、音をよく聞いてたたいてください。'; $('pad').textContent = 'たたいて始める'; return; } settings.cal = Math.min(.5, Math.max(-.05, m)); player.cal = settings.cal; me.done = true; $('calmsg').textContent = `調整できました（${Math.round(settings.cal * 1000)}ミリ秒）。`; $('pad').textContent = '次へ'; }
 
 // ---------- 演奏 ----------
+let starting = false; // 曲の準備中。この間は、曲の読み込みが一覧を描き直さない（背景が元に戻ってしまうため）
 async function begin(song, lv) {
   if (settings.cal === null && !q.has('auto')) return openCal(() => begin(song, lv));
+  if (starting) return; starting = true; try { await begin2(song, lv); } finally { starting = false; }
+}
+async function begin2(song, lv) {
   show('p-list'); say('曲を準備しています…'); try { const p = await getPlayer(); if (p.song !== song) { await p.load(song); p.song = song; } } catch { return say('曲の音を読み込めませんでした。曲ファイルを追加し直してください。', true); }
   try { await stage.prepare(song.scenes, song.length); } catch (e) { stage.prepare().catch(() => {}); return say(e.message || '背景の絵を読み込めませんでした。', true); } say('');
   const notes = song.charts[lv]; G = { song, lv, notes, judge: createJudge(notes), state: new Map(), from: 0, bi: 0, li: -1, fingers: new Map(), auto: q.has('auto'), skip: q.get('skip'), ai: 0, recent: [], power: .7 }; stage.reset(); player.resetParts(); $('lyric').textContent = $('judge').textContent = ''; $('score').textContent = '0'; show(null); play(0, 2.2);

@@ -2,7 +2,8 @@
 // どの場面をいつ出すかは曲ファイルの scenes が決める。ここには曲名も歌詞も書かない。すべて曲の時刻 t から計算するので、途中から始めても同じ絵になる。
 import * as T from 'three';
 const BASE = new URL('../bg/', import.meta.url).href, INFO = await fetch(BASE + 'cards.json').then(r => r.json());
-export const NAMES = ['gather', 'isles', 'planet', 'still', 'sunset', 'shadows', 'door', 'elders'];
+export const NAMES = ['gather', 'isles', 'planet', 'still', 'sunset', 'shadows', 'door', 'elders', 'dawn', 'road', 'run', 'palace', 'hostage', 'wedding', 'rain', 'flood', 'akane', 'lastsun', 'hero'];
+const ART = { run: 'road' }; // 同じ絵を別の動きで使う場面
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k, out = x => 1 - (1 - clamp(x)) ** 3;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? .15 : 1, IN = 1.2, LEN = 2.4; // 場面の IN 秒前から LEN 秒かけて切り替える
 let seed = 11; const R = (a = 0, b = 1) => a + (b - a) * ((seed = seed * 16807 % 2147483647) / 2147483647), many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -49,9 +50,9 @@ export function createWorld(sc, rd, PART_COLOR) {
   // ---------- 場面の絵の出し入れ ----------
   const store = new Map();
   function load(name) {
-    if (store.has(name)) return store.get(name); const inf = INFO[name], s = { name, cards: {}, ready: false, tex: [] }; store.set(name, s);
+    if (store.has(name)) return store.get(name); const art = ART[name] || name, inf = INFO[art], s = { name, cards: {}, ready: false, tex: [] }; store.set(name, s);
     s.done = (async () => {
-      const get = async (f, m) => { const t = await picture(`${name}/${f}.webp`, m); s.tex.push(t); return t; };
+      const get = async (f, m) => { const t = await picture(`${art}/${f}.webp`, m); s.tex.push(t); return t; };
       const [man, men] = await Promise.all([get('man', true), inf.men ? get('men', true) : null, common, ...Object.entries(inf.layers).map(async ([n, [x0, y0, x1, y1]]) => {
         const key = n.replace(/\d$/, ''), [order, D, amp, dx, from] = LAYER[key], H = VH * D, W = H * inf.aspect, map = await get(n), mat = new T.ShaderMaterial({ ...PRE, uniforms: { map: { value: map }, k: { value: new T.Vector3(1, 1, 1) }, a: { value: 1 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D map;uniform vec3 k;uniform float a;varying vec2 u;void main(){vec4 c=texture2D(map,u);gl_FragColor=vec4(c.rgb*k,c.a)*a;}' });
         const m = new T.Mesh(plane, mat), g = new T.Group(); m.scale.set((x1 - x0) * W, (y1 - y0) * H, 1); let px = ((x0 + x1) / 2 - .5) * W, py = (.5 - (y0 + y1) / 2) * H; const cx = px, cy = py; if (PIVOT[key]) { const v = new T.Vector3(...PIVOT[key]).applyMatrix4(rig.matrixWorld.clone().invert()); px = v.x / -v.z * D; py = v.y / -v.z * D; m.position.set(cx - px, cy - py, 0); }
@@ -76,6 +77,16 @@ export function createWorld(sc, rd, PART_COLOR) {
   const FOLK = [[-.6, -6.6], [.55, -8.2], [-.35, -10.6], [.7, -13], [-.7, -15.5], [.2, -18], [-.5, -21], [.6, -24]], rise = many(110, i => { const [x, z] = FOLK[i % 8]; return { x, z, tx: x + R(-4.6, 4.6), y: R(8, 17), at: R(), s: R(.16, .30), p: R(0, 6) }; }), night = many(120, () => ({ x: R(-.31, .31), y: R(.03, .56), p: R(0, 6), s: R(1.2, 2.6), at: R() }));
   const walls = [-1, 1].flatMap(s => [[-.95, -.07, .05, 1.7, 3], [-.30, -.07, .3, 1.25, 7], [.95, .23, .05, 1.45, 11]].map(([x, y, z, k, c]) => [s * (5 + x), .57 + z, -13.44 - y, k, c + (s > 0 ? 2 : 0)])), meteors = many(44, i => ({ at: i < 6 ? 0 : (i - 6) * .19, a: R(.42, 2.72), v: R(9, 13), s: R(.7, 1.2) })), ember = many(34, () => ({ p: R(), x: R(-1, 1), v: R(.12, .25), s: R(.10, .2) }));
   const motes = many(40, () => ({ x: R(-1, 1), y: R(), p: R(), v: R(.02, .05), s: R(.08, .16) })), drift = many(26, i => { const z = -R(3, 26); return { x: (i % 2 ? 1 : -1) * R(.07, .25) * (8 - z), z, p: R(0, 6), s: R(.22, .38), at: R(.15, .85) }; });
+  // 曲ごとの場面の動き（雨・花びら・太陽・走る線など）
+  const rain = many(110, () => ({ x: R(-1, 1), z: R(-15, -2), p: R(), v: R(1.2, 1.9), s: R(.7, 1.3) })), petal = many(70, () => ({ x: R(-1, 1), z: R(-16, -3), p: R(), v: R(.05, .11), s: R(.10, .19), w: R(0, 6), c: Math.floor(R(0, 3)) })), streak = many(46, () => ({ a: R(0, 6.283), p: R(), v: R(.7, 1.3), s: R(.6, 1.3) })), foam = many(50, () => ({ z: R(-20, -2), p: R(), v: R(.10, .22), s: R(.6, 1.4), y: R(0, .1) }));
+  const sunAt = (x, y, r, c, a, glow = 2.3) => { back.put(x, y, -95, r * glow, r * glow, 0, GLOW, c[0], c[1] * .8, c[2] * .7, a * .5, true); back.put(x, y, -95, r, r, 0, DISC, c[0], c[1], c[2], a); };
+  const starsFx = (t, al) => { if (al > .01) for (const o of night) back.put(o.x * 188, 2.9 + o.y * 188, -180, o.s, o.s, 0, GLOW, 1, .95, .85, al * (.6 + .4 * Math.sin(t * 1.7 + o.p)), true); };
+  const birdsFx = (t, a, n) => { for (let i = 0; i < n; i++) { const b = birds[i], u = (t * b.v * .06 + b.p) % 1, d = i % 2 ? 1 : -1; props.put(d * mix(-9, 9, u), b.y + Math.sin(t * .7 + b.p) * .3, b.z, b.s * d, b.s, 0, 8 + (Math.sin(t * b.f + b.p) > 0 ? 0 : 1), 1, .97, .92, a * smooth(u * 8) * smooth((1 - u) * 8)); } };
+  const rainFx = (t, a, n, slant, c = [.8, .88, 1]) => { for (let i = 0; i < n; i++) { const o = rain[i], u = (o.p + t * o.v) % 1; mid.put(o.x * 7.5 - slant * u * 4, 11 - u * 13, o.z, 1.0 * o.s, .045, -Math.PI / 2 - slant * .3, TAIL, c[0], c[1], c[2], a * .42); } };
+  const sparkFx = (t, a, n, c, wide = 4.6) => { for (let i = 0; i < n; i++) { const o = spark[i], u = (o.p + t * o.v) % 1; mid.put(o.x * wide, u * 9 - .5, o.z, o.s, o.s, 0, GLOW, c[0], c[1], c[2], a * Math.sin(u * Math.PI) * .7, true); } };
+  const streakFx = (t, a, n, c) => { for (let i = 0; i < n; i++) { const o = streak[i], u = (o.p + t * o.v) % 1, r = 1.5 + u * u * 9, l = (1 + u * 4) * o.s; mid.put(Math.cos(o.a) * r * .75, 3.4 + Math.sin(o.a) * r, -6, l, .05 + .05 * u, o.a, TAIL, c[0], c[1], c[2], a * Math.sin(u * Math.PI) * .5 * calm, true); } };
+  const PETAL = [[1, .72, .78], [1, .95, .9], [1, .86, .6]];
+  const petalFx = (t, a, n, cols = PETAL) => { for (let i = 0; i < n; i++) { const o = petal[i], u = (o.p + t * o.v) % 1, c = cols[o.c % cols.length]; mid.put(o.x * 5.5 + Math.sin(t * .9 + o.w) * .5, 10 - u * 11.5, o.z, o.s, o.s * (.55 + .45 * Math.sin(t * 3 + o.w)), t * .7 + o.w, DISC, c[0], c[1], c[2], a * smooth(u * 10) * smooth((1 - u) * 6) * .9); } };
   const white = [1, 1, 1], tint = (s, r, g, b) => { s.k[0] = r; s.k[1] = g; s.k[2] = b; };
   const FX = {
     gather(c) { // 石のかけらが、1音ごとに島へ集まる
@@ -113,6 +124,43 @@ export function createWorld(sc, rd, PART_COLOR) {
       const { t, p, a, S, power } = c, d = 1 - smooth((p - .84) / .11); for (const [n, r, y] of [['left', .10, .9], ['right', -.12, 1.0], ['back', 0, .5]]) { const o = S.cards[n]; if (!o) continue; o.g.position.y -= y * smooth(p); o.g.rotation.z = r * smooth(p); o.al = 1 - smooth((p - .62) / .3); } const w = mix(1, .55, smooth(p)) * d; tint(S, w, w, w); S.dark = d;
       for (const o of drift) { const al = a * d * (1 - smooth((p - o.at) / .06)) * mix(.45, 1, power), y = -1.45 + Math.sin(t * .9 + o.p) * .02, x = o.x + Math.sin(t * .2 + o.p) * .2; mid.put(x, y, o.z, o.s, o.s, 0, GLOW, 1, .62, .26, al, true); mid.put(x, y - .22, o.z, o.s * .55, o.s * 2.4, 0, GLOW, 1, .45, .16, al * .4, true); } },
   };
+  Object.assign(FX, {
+    dawn(c) { // 夜明け前。星が消え、月が沈み、日がのぼる
+      const { t, p, a, S, power } = c, k = smooth(p * 1.2); tint(S, mix(.40, 1, k), mix(.45, 1, k), mix(.74, 1, k)); starsFx(t, a * (1 - k)); back.put(-8, mix(17, 3, p), -90, 5.5, 5.5, -.5, MOON, .9, .92, 1, a * (1 - k * .85));
+      const r = smooth((p - .45) / .5); sunAt(7, mix(-9, 3.5, r), 9, [1, .78, .52], a * r); sparkFx(t, a * (1 - k * .7), 14 + power * 20, [.8, .9, 1]); if (p > .55) birdsFx(t, a * smooth((p - .55) / .1), 6); },
+    road(c) { const { t, a, power } = c; back.put(-13, 27, -95, 46, 46, 0, GLOW, 1, .95, .8, a * .35, true); birdsFx(t, a, 5 + Math.round(power * 7)); sparkFx(t, a, 10 + power * 26, [1, .9, .6]); }, // 朝の大路。鳥と光の粒
+    run(c) { const { t, a, S, power } = c; tint(S, .56, .63, .74); rainFx(t, a, 110, .9); streakFx(t, a * mix(.5, 1, power), 30, [.8, .9, 1]); }, // 雨の中を矢のように走る
+    palace(c) { // 暴君の広間。かがり火がゆれ、言い争うほど赤くなる
+      const { t, p, a, S, beat, power } = c, heat = smooth(p * 1.3) * (.5 + .5 * Math.sin(t * .35)), fl = .9 + .1 * Math.sin(t * 9) * Math.sin(t * 5.3); tint(S, fl * (1 + .12 * heat), fl * (1 - .16 * heat), fl * (1 - .12 * heat));
+      back.put(0, 15.5, -52, 16, 16, 0, GLOW, .6, .7, 1, a * .3 * (.7 + .3 * Math.sin(t * .8)), true); for (const n of ['near', 'far']) if (S.cards[n]) S.cards[n].dim = .45; /* 足元の雲は暗いもやに */
+      for (let i = 0; i < 34; i++) { const o = ember[i], u = (o.p + t * o.v) % 1, sx = i % 2 ? 1 : -1, z = -5.3 - (i % 4 >> 1) * 8.8; mid.put(sx * 2.45 + o.x * u * .6, .4 + u * 5, z, o.s, o.s, 0, GLOW, 1, .55, .2, a * (1 - u) * smooth(u * 8) * mix(.5, 1, power), true); }
+      for (const [x, z] of [[-2.45, -5.3], [2.45, -5.3], [-2.65, -14.1], [2.65, -14.1]]) mid.put(x, .4, z, 3.2 * fl, 3.2 * fl, 0, GLOW, 1, .5, .18, a * .35, true); },
+    hostage(c) { // 約束の3日。日が3度めぐり、残りの日を数える灯りが消えていく
+      const { t, p, a, S } = c, day = clamp(p, 0, .9999) * 3, u = day % 1, li = Math.sin(u * Math.PI), dk = smooth(li / .5); tint(S, mix(.42, 1, dk), mix(.42, .96, dk), mix(.62, .94, dk));
+      sunAt(-Math.cos(u * Math.PI) * 19, 1 + li * 24, 6, [1, .62, .34], a * smooth(li / .25)); starsFx(t, a * (1 - dk));
+      for (let i = 0; i < 3; i++) { const on = 1 - smooth((day - i - .82) / .16); mid.put((i - 1) * 1.1, 13.2, -24, 1.5, 1.5, 0, GLOW, 1, .7, .35, a * on * (.7 + .3 * Math.sin(t * 2.2 + i)), true); }
+      mid.put(0, 5.3, -22.4, 3.2, 3.2, 0, GLOW, 1, .72, .4, a * .28 * (.6 + .4 * Math.abs(Math.sin(t * 1.3))), true); },
+    wedding(c) { // 婚礼。花びらが舞い、鐘が光り、終わりに灯りがのぼる
+      const { t, p, a, S, beat, power } = c, k = smooth((p - .72) / .26); tint(S, 1, mix(1, .80, k), mix(1, .76, k)); back.put(-12, 24, -95, 44, 44, 0, GLOW, 1, .86, .6, a * .35 * (1 - k), true);
+      petalFx(t, a, 26 + Math.round(power * 44)); mid.put(-1.9, 4.5, -15, 3, 3, 0, GLOW, 1, .85, .45, a * .4 * (1 - beat.phase), true);
+      for (const o of rise) { const q = clamp((k - o.at * .6) / .4), e = 1 - (1 - q) ** 2; if (q <= 0) continue; mid.put(mix(o.x, o.tx, e) + Math.sin(t * .8 + o.p) * .15, .4 + o.y * e, o.z * .6 - 4, o.s, o.s, 0, GLOW, 1, .78, .42, a * smooth(q * 6) * (.6 + .4 * Math.sin(t * 2 + o.p)) * mix(.6, 1, power), true); } },
+    rain(c) { const { t, p, a, S } = c, k = smooth((p - .72) / .28); tint(S, mix(.92, 1.12, k), mix(.92, 1.1, k), mix(.96, 1.04, k)); rainFx(t, a * (1 - k * .75), 90, .25); back.put(0, 14, -95, 40, 40, 0, GLOW, 1, .92, .75, a * .45 * k, true); }, // 雨の朝の別れ。終わりに雨が上がる
+    flood(c) { // 濁流。横なぐりの雨、流れる白波、いなびかり
+      const { t, a, S } = c, n = Math.floor(t / 6.3), tk = n * 6.3 + 1.2 + (n * 37 % 10) * .3, fl = (t > tk ? Math.exp(-(t - tk) * 7) : 0) * calm; tint(S, 1 + fl * 1.3, 1 + fl * 1.4, 1 + fl * 1.5); rainFx(t, a, 110, 1.2, [.75, .9, .9]);
+      for (const o of foam) { const u = (o.p + t * o.v) % 1; mid.put(mix(-9, 9, u), -1.42 + o.y, o.z, 1.6 * o.s, .07, 0, TAIL, .85, .95, .9, a * Math.sin(u * Math.PI) * .5); } },
+    akane(c) { // 茜の空の峠。大きな夕日が少しずつ沈み、走るほど線が流れる
+      const { t, p, a, S, cue, power } = c, run = cue[0] === undefined ? .45 : .25 + .75 * smooth((t - cue[0]) / 4); const g = end < 1e8 ? clamp(t / end) : p; /* 夕日は曲全体でゆっくり沈む（同じ曲でこの場面に戻っても続きから） */ sunAt(3, mix(9.5, -1.5, g), 17, [1, .5, .26], a); tint(S, 1, mix(1, .84, g), mix(1, .88, g));
+      streakFx(t, a * run * mix(.5, 1, power), 46, [1, .8, .55]); sparkFx(t, a, 10 + power * 24, [1, .6, .3]); },
+    lastsun(c) { // 沈みかけの太陽。街の後ろで、沈みきらずに光りつづける
+      const { t, p, a, S, beat, power } = c, y = mix(6.5, 1.2, smooth(p)), pu = 1 + .03 * Math.sin(beat.phase * Math.PI) * calm; sunAt(1.2, y, 40 * pu, [1, .62, .28], a, 2); tint(S, 1, mix(1, .86, p), mix(1, .82, p));
+      for (let i = 0; i < 12; i++) { const an = i / 12 * 6.283 + t * .04; back.put(1.2 + Math.cos(an) * 26, y + Math.sin(an) * 26, -94, 52, 3.4, an, TAIL, 1, .7, .35, a * .10 * mix(.5, 1, power), true); }
+      for (const o of motes) { const u = (o.p + t * o.v) % 1; mid.put(o.x * 5, 1 + u * 9, -9, o.s, o.s, 0, GLOW, 1, .7, .35, a * Math.sin(u * Math.PI) * .7, true); } },
+    hero(c) { // 歓喜の広場。夕暮れの色から晴れた空へ。紙吹雪と鳩
+      const { t, p, a, S, cue, power } = c, k = cue[0] === undefined ? smooth((p - .5) / .15) : smooth((t - cue[0] + 1) / 6); tint(S, mix(.92, 1.05, k), mix(.56, 1.03, k), mix(.50, 1, k));
+      sunAt(-6, mix(1.5, 30, k), 12, [1, mix(.55, .95, k), mix(.3, .8, k)], a * (1 - k * .6)); petalFx(t, a * mix(.35, 1, k), 30 + Math.round(power * 40), [[1, .84, .4], [1, .97, .92], [1, .7, .74]]); birdsFx(t, a * k, 12);
+      for (let i = 0; i < 9; i++) { const an = -1.9 + i * .1 + Math.sin(t * .1 + i) * .03; back.put(-6 + Math.cos(an) * -30, 30 + Math.sin(an) * 30, -94, 70, 5, an, TAIL, 1, .95, .75, a * k * .07, true); }
+      const e = smooth((p - .86) / .12); if (e > 0) for (const o of rise) { const q = clamp((e - o.at * .5) / .5), g = 1 - (1 - q) ** 2; if (q > 0) mid.put(mix(o.x, o.tx, g), .4 + o.y * g, o.z * .6 - 4, o.s, o.s, 0, GLOW, 1, .85, .5, a * smooth(q * 6) * mix(.6, 1, power), true); } },
+  });
   const OUT_AT = [.46, .64, .78, .30]; // 老人の灯りが消える順
   function crowd(c, voice) { const { S, a, p, beat } = c, B = S.crowd; if (!B) return; B.start(); const old = S.name === 'elders', kk = old ? (S.dark ?? 1) : 1, [r, g, b] = old ? [kk, kk, kk] : S.k.map(x => mix(1, x, .8));
     PART.forEach((n, k) => { const v = voice[n], j = clamp(1 - v.act / .4), y = Math.sin(Math.PI * j) * .16 + Math.sin(beat.phase * Math.PI) * .03 - (v.low ? .06 : 0), open = v.act < .45, d = v.low ? .5 : 1, [cx, cy, cz] = spot[k];
