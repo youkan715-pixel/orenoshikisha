@@ -60,7 +60,7 @@ async function begin(song, lv) {
 }
 async function begin2(song, lv) {
   show('p-list'); say('曲を準備しています…'); try { const p = await getPlayer(); if (p.song !== song) { await p.load(song); p.song = song; } } catch { return say('曲の音を読み込めませんでした。曲ファイルを追加し直してください。', true); }
-  try { await stage.prepare(song.scenes, song.length, song.who); } catch (e) { stage.prepare().catch(() => {}); return say(e.message || '背景の絵を読み込めませんでした。', true); } say('');
+  try { await stage.prepare(song.scenes, song.length, song.who, song.moments); } catch (e) { stage.prepare().catch(() => {}); return say(e.message || '背景の絵を読み込めませんでした。', true); } say('');
   const notes = song.charts[lv]; { /* 盛り上がり: 前後3秒のノーツの多さを、その曲の中での割合にしたもの。背景の強さに使う */ const N = Math.ceil(song.length) + 1, c = new Float32Array(N); for (const n of notes) c[Math.min(N - 1, n.t | 0)]++; const w = Array.from(c, (_, i) => { let x = 0; for (let j = -3; j <= 3; j++) x += c[i + j] || 0; return x; }), top = [...w].sort((a, b) => a - b)[Math.floor(N * .9)] || 1; driveAt = t => { const i = Math.max(0, Math.min(N - 2, t | 0)), u = Math.min(1, Math.max(0, t - i)); return Math.min(1, (w[i] * (1 - u) + w[i + 1] * u) / top); }; }
   G = { song, lv, notes, judge: createJudge(notes), state: new Map(), from: 0, bi: 0, li: -1, fingers: new Map(), auto: q.has('auto'), skip: q.get('skip'), ai: 0, recent: [], power: .7 }; stage.reset(); player.resetParts(); $('lyric').textContent = $('judge').textContent = ''; $('score').textContent = '0'; show(null); { const at = +q.get('at') || 0; /* ?at=秒 で途中から（確かめる時用） */ while (G.ai < notes.length && notes[G.ai].t < at) G.ai++; play(at, 2.2); }
 }
@@ -90,7 +90,7 @@ function frame(now) {
   const L = G.song.lyrics; let li = G.li; while (li + 1 < L.length && L[li + 1].t <= t) li++; if (li !== G.li) { G.li = li; $('lyric').textContent = L[li].text; }
   $('judge').style.opacity = Math.max(0, 1 - (now - (G.jt || 0)) / 500); if (G.count) { const n = Math.ceil((G.pos - t) / G.count.step); $('count').textContent = n > 0 && n <= G.count.n ? n : ''; if (n <= 0) G.count = null; }
   const aim = (G.recent.reduce((a, b) => a + b, 0) + .7 * (8 - G.recent.length)) / 8; G.power += (aim - G.power) * Math.min(1, dt * 1.5); // 響き：直前8個の出来
-  G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power, drive: driveAt(t) }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
+  if (G.auto) window.__t = t; /* 自動プレイで確かめる時に、いまの時刻を外から読めるように */ G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power, drive: driveAt(t) }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
 }
 const place = () => { $('judge').style.top = `${innerWidth > innerHeight ? stage.center()[1] - 15 : stage.slotAt(0)[1] - 74}px`; }; /* 判定の文字は輪の上。中はノーツの通り道 */ addEventListener('resize', place); place(); requestAnimationFrame(frame);
 say('曲を読み込んでいます…'); await home(); await addBundled(); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }

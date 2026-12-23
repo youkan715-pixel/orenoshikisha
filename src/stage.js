@@ -68,6 +68,6 @@ export function createStage(canvas) {
       for (const n of names) { act[n] += dt; voice[n].act = act[n]; voice[n].low = low[n]; }
       world.render(t, { beat, power, drive }, voice); rd.render(sc, cam);
       if (dt > .024) slow++; if (++frames === 90) { if (slow > 40 && px > 1) { px = Math.max(1, px - .35); resize(); } frames = slow = 0; } // 重い端末では細かさを下げる
-    }, get pixel() { return px; }, info: rd.info, world, prepare: (scenes, length, who) => world.prepare(scenes, length, who),
+    }, get pixel() { return px; }, info: rd.info, world, prepare: (...a) => world.prepare(...a),
   };
 }
