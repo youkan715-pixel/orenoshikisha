@@ -15,3 +15,8 @@ export const REMOVED = 'removed';
 export const bundled = { get: id => get(`bundled.${id}`, ''), set: (id, v) => set(`bundled.${id}`, v) };
 export const best = (id, lv) => get(`best.${id}.${lv}`, 0);
 export const saveBest = (id, lv, n) => { const b = best(id, lv); if (n > b) set(`best.${id}.${lv}`, n); return n > b; };
+// 曲と難しさごとのマーク。1 フルコンボ（外しなし）、2 全部ぴったり
+export const mark = (id, lv) => get(`mark.${id}.${lv}`, 0);
+export const saveMark = (id, lv, m) => { if (m > mark(id, lv)) set(`mark.${id}.${lv}`, m); };
+// ランキング用：名前、端末の番号、まだ送れていない結果
+export const rank = { get name() { return get('name', ''); }, set name(v) { set('name', v); }, get pid() { return get('pid', ''); }, set pid(v) { set('pid', v); }, get queue() { return get('queue', []); }, set queue(v) { set('queue', v); } };

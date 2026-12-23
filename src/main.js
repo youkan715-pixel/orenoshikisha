@@ -1,8 +1,9 @@
-import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, hasSong, saveSong, removeSong, REMOVED, settings, best, saveBest, bundled } from './store.js';
+import { parseSong } from './song.js'; import { createJudge, comment } from './judge.js'; import { Player } from './audio.js'; import { createStage } from './stage.js'; import { listSongs, hasSong, saveSong, removeSong, REMOVED, settings, best, saveBest, bundled, mark, saveMark, rank } from './store.js'; import * as board from './rank.js';
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), stage = createStage($('cv')), leadOf = s => 1.6 * 1.2 ** (5 - s), LV = { easy: 'やさしい', hard: 'むずかしい', expert: '超むずかしい' }; // ノーツが見えてから届くまでの秒。速さ5が1.6秒、1が約3.3秒、10が約0.64秒
 let player = null, G = null; // G: 演奏中の状態
 const show = id => { for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id; $('hud').hidden = !!id; };
 const say = (t, err) => { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; };
+const MARK = { 1: ['fc', 'フルコンボ'], 2: ['ap', '全部ぴったり'] }, mk = m => { const e = el('span', '', `mk ${MARK[m][0]}`); e.setAttribute('role', 'img'); e.setAttribute('aria-label', MARK[m][1]); e.title = MARK[m][1]; return e; }; /* 金＝フルコンボ、虹＝全部ぴったり（2026-12-24 ユーザー） */
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 async function getPlayer() { player ??= new Player(); player.cal = settings.cal; await player.wake(); return player; }
 
@@ -11,8 +12,7 @@ async function home() {
   G = null; player?.stop(); stage.prepare().catch(() => {}); show('p-list'); showSpeed(); 
   const songs = (await listSongs()).sort((a, b) => (a.no ?? 99) - (b.no ?? 99)) /* 劇の中の順（M0, M1, …） */, box = $('songs'); box.replaceChildren();
   if (!songs.length && !loading) { const b = el('button', '曲を読み込む', 'main'); b.onclick = () => addBundled(true); box.append(b); }
-  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of Object.keys(LV).filter(k => s.charts[k])) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r, x); box.append(d); }
-}
+  for (const s of songs) { const d = el('div', '', 'song'); d.append(el('h2', s.title, 'serif'), el('p', s.author, 'small')); const r = el('div', '', 'row'); for (const lv of Object.keys(LV).filter(k => s.charts[k])) { const b = el('button', '', lv === 'easy' ? 'main' : ''); b.append(LV[lv], document.createElement('br'), el('span', `最高 ${best(s.id, lv).toLocaleString()}`)); b.lastChild.style.cssText = 'font-size:13px;font-weight:400'; if (mark(s.id, lv)) b.append(mk(mark(s.id, lv))); b.onclick = () => begin(s, lv); r.append(b); } const x = el('button', 'この曲を消す', 'plain'); x.onclick = async () => { if (confirm(`「${s.title}」をこの端末から消しますか？元の曲ファイルは消えません。`)) { await removeSong(s.id); bundled.set(s.id, REMOVED); say('消しました。'); home(); } }; d.append(r); if (board.on()) { const k = el('button', 'ランキング', 'plain'); k.onclick = () => openRank(s); d.append(k); } d.append(x); box.append(d); } showWho(); }
 async function addSong(text) { const s = parseSong(text), kept = await saveSong(s); say(`「${s.title}」を追加しました。${kept ? '' : NOKEEP}`); return s; }
 // アプリに付けた曲。版が変わった時と、端末から消えていた時に読む。電波がない時は、端末に入っている曲で遊ぶ
 const NOKEEP = 'この開き方では端末に保存できないので、次に開いた時にもう一度読み込みます。';
@@ -40,6 +40,17 @@ async function addBundled(again) {
 }
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; say('読み込んでいます…'); try { await addSong(await f.text()); await home(); } catch (err) { say(err.message || '曲を追加できませんでした。', true); } };
 const showSpeed = () => { $('speed').value = settings.speed; $('speedv').textContent = settings.speed; $('dim').value = settings.dim; $('dimv').textContent = settings.dim; stage.dim(settings.dim / 10); }; $('dim').oninput = e => { settings.dim = +e.target.value; showSpeed(); }; $('speed').oninput = e => { settings.speed = +e.target.value; showSpeed(); };
+
+// ---------- 名前とランキング ----------
+const showWho = () => { $('who').hidden = !board.on(); $('whoname').textContent = rank.name ? `名前：${rank.name}` : 'ランキングに載せる名前が、まだありません。'; $('b-name').textContent = rank.name ? '変える' : '名前を登録'; };
+function askName() { const v = prompt('ランキングに出す名前（12文字まで）。みんなに見えるので、本名でなくてもかまいません。', rank.name); if (v === null) return false; const n = board.cleanName(v); if (!n) return false; rank.name = n; showWho(); return true; }
+$('b-name').onclick = () => { if (askName()) board.flush().catch(() => {}); };
+let rk = null;
+async function openRank(song, lv) { rk = { song, lv: lv || Object.keys(LV).find(k => song.charts[k]), data: null }; show('p-rank'); $('rk-title').textContent = `${song.title} ランキング`; drawRank(); $('rk-msg').textContent = '読み込んでいます…'; const me = rk; try { await board.flush().catch(() => {}); const d = await board.top(song.id); if (rk !== me) return; rk.data = d; $('rk-msg').textContent = ''; } catch { if (rk === me) $('rk-msg').textContent = 'ランキングを読み込めませんでした。電波のよい所で、もう一度開いてください。'; } drawRank(); }
+function drawRank() { const { song, lv, data } = rk; $('rk-lv').replaceChildren(...Object.keys(LV).filter(k => song.charts[k]).map(k => { const b = el('button', LV[k], k === lv ? 'on' : ''); b.setAttribute('aria-pressed', k === lv); b.onclick = () => { rk.lv = k; drawRank(); }; return b; })); const rows = data?.top[lv] || [], me = data?.me[lv];
+  $('rk-rows').replaceChildren(...rows.map((r, i) => { const tr = el('tr', '', r.me ? 'me' : ''), n = el('td', r.n); if (r.m) n.append(mk(r.m)); tr.append(el('td', `${i + 1}`), n, el('td', r.s.toLocaleString())); return tr; }));
+  if (data) $('rk-msg').textContent = !rows.length ? 'まだ誰も載っていません。' : me ? `あなたは ${me.of}人中 ${me.rank}位です。` : rank.name ? 'この難しさは、まだ遊んでいません。' : '名前を登録すると、遊んだ結果が載ります。'; }
+$('rk-back').onclick = () => { rk = null; home(); };
 
 // ---------- タイミング調整 ----------
 let cal = null, afterCal = null;
@@ -76,7 +87,9 @@ $('pause').onclick = pause; document.addEventListener('visibilitychange', () => 
 $('resume').onclick = async () => { await player.wake(); show(null); const b = beatAt(G.resumeAt); play(G.resumeAt, b.len * 3, 3); };
 $('retry').onclick = $('again').onclick = () => { const { song, lv } = G; begin(song, lv); }; $('quit').onclick = $('tolist').onclick = home;
 function beatAt(t) { const b = G.song.beats; if (!b.length) return { i: 0, of: 2, phase: 0, len: 1 }; let i = G.bi; if (b[i]?.t > t) i = 0; while (i + 1 < b.length && b[i + 1].t <= t) i++; G.bi = i; const len = (b[i + 1]?.t ?? b[i].t + 1) - b[i].t; let ph = (t - b[i].t) / len, k = b[i].i; if (t < b[0].t) { const n = Math.floor(t); k = ((n % 2) + 2) % 2; ph = t - n; } return { i: k, of: b[i].of, phase: Math.min(1, Math.max(0, ph)), len }; }
-function finish() { player.stop(); const r = G.judge.result(), newBest = !G.auto && saveBest(G.song.id, G.lv, r.score); G.paused = true; $('r-title').textContent = `${G.song.title}（${LV[G.lv]}）`; $('r-score').textContent = r.score.toLocaleString(); $('r-best').textContent = newBest ? '自己最高です' : `自己最高 ${best(G.song.id, G.lv).toLocaleString()}`; $('r-comment').textContent = comment(r); $('r-count').replaceChildren(...[`ぴったり ${r.perfect}`, `よい ${r.good}`, `外し ${r.miss}`, `最大 ${r.maxCombo} つなぎ`].flatMap(x => [el('span', x), ' '])); $('r-parts').replaceChildren(...[['T1', 'トップテナー'], ['T2', 'セカンドテナー'], ['Bar', 'バリトン'], ['Bs', 'バス'], ['P', 'ピアノ']].filter(([k]) => r.byPart[k]).map(([k, n]) => { const p = r.byPart[k], tr = el('tr'), ms = p.hit ? Math.round(p.delta / p.hit * 1000) : null; tr.append(el('td', n), el('td', `${p.hit} / ${p.total}`), el('td', ms === null ? '' : ms === 0 ? 'なし' : `${Math.abs(ms)}ミリ秒 ${ms > 0 ? '遅い' : '早い'}`)); return tr; })); show('p-result'); }
+function finish() { player.stop(); const r = G.judge.result(), newBest = !G.auto && saveBest(G.song.id, G.lv, r.score); G.paused = true; $('r-title').textContent = `${G.song.title}（${LV[G.lv]}）`; $('r-score').textContent = r.score.toLocaleString(); $('r-best').textContent = newBest ? '自己最高です' : `自己最高 ${best(G.song.id, G.lv).toLocaleString()}`; $('r-comment').textContent = comment(r); { const m = r.miss ? 0 : r.good ? 1 : 2, { song, lv } = G; if (!G.auto) saveMark(song.id, lv, m); $('r-mark').replaceChildren(...(m ? [MARK[m][1], mk(m)] : [])); $('r-rank').textContent = '';
+    if (board.on() && !G.auto && r.score > 0) { const send = () => { $('r-rank').textContent = 'ランキングに送っています…'; board.submit(song.id, lv, r.score, m).then(d => { if (G?.song !== song || G.lv !== lv) return; const me = d?.me[lv]; $('r-rank').textContent = me ? `みんなの中で ${me.of}人中 ${me.rank}位（最高 ${me.s.toLocaleString()}）` : ''; }).catch(() => { $('r-rank').textContent = 'いまは送れませんでした。次につながった時に送ります。'; }); };
+      if (rank.name) send(); else { const b = el('button', '名前を登録してランキングに載せる', 'plain'); b.onclick = () => { if (askName()) send(); }; $('r-rank').replaceChildren(b); } } } $('r-count').replaceChildren(...[`ぴったり ${r.perfect}`, `よい ${r.good}`, `外し ${r.miss}`, `最大 ${r.maxCombo} つなぎ`].flatMap(x => [el('span', x), ' '])); $('r-parts').replaceChildren(...[['T1', 'トップテナー'], ['T2', 'セカンドテナー'], ['Bar', 'バリトン'], ['Bs', 'バス'], ['P', 'ピアノ']].filter(([k]) => r.byPart[k]).map(([k, n]) => { const p = r.byPart[k], tr = el('tr'), ms = p.hit ? Math.round(p.delta / p.hit * 1000) : null; tr.append(el('td', n), el('td', `${p.hit} / ${p.total}`), el('td', ms === null ? '' : ms === 0 ? 'なし' : `${Math.abs(ms)}ミリ秒 ${ms > 0 ? '遅い' : '早い'}`)); return tr; })); show('p-result'); }
 
 
 let last = performance.now();
@@ -93,5 +106,5 @@ function frame(now) {
   if (G.auto) window.__t = t; /* 自動プレイで確かめる時に、いまの時刻を外から読めるように */ G.view = [t, { notes: vis, lead, beat: beatAt(t), power: G.power, drive: driveAt(t) }]; stage.render(t, dt, G.view[1]); if (t > G.song.length - .5) finish();
 }
 const place = () => { $('judge').style.top = `${innerWidth > innerHeight ? stage.center()[1] - 15 : stage.slotAt(0)[1] - 74}px`; }; /* 判定の文字は輪の上。中はノーツの通り道 */ addEventListener('resize', place); place(); requestAnimationFrame(frame);
-say('曲を読み込んでいます…'); await home(); await addBundled(); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
+say('曲を読み込んでいます…'); await home(); await addBundled(); board.flush().catch(() => {}); navigator.serviceWorker?.register('sw.js').catch(() => {}); /* 絵の保存は、曲を読み終えてから */ if (q.has('song')) { try { await addSong(await (await fetch(q.get('song'))).text()); await home(); } catch (e) { say(e.message, true); } }
 window.game = { get G() { return G; }, get player() { return player; }, stage };
