@@ -170,15 +170,15 @@ export function createWorld(sc, rd, PART_COLOR) {
       for (const i of [4, 5, 6, 0, 1, 2, 3]) { const bk = i > 3; B.put(cx + (bk ? (i - 5) * .46 : (i - 1.5) * .42), cy + (bk ? .26 : .03) + .48 + y, cz + (bk ? -.33 : .24), 1, 1, 0, (open ? 0 : 4) + k, r * d, g * d, b * d, a); } }); B.end(); }
 
   // ---------- 時刻から場面を決めて描く ----------
-  let list = [{ t: 0, bg: 'isles', cue: [] }], end = 1e9, shown = null, duet = null, moments = [];
+  let list = [{ t: 0, bg: 'isles', cue: [] }], end = 1e9, shown = null, duet = null, moments = [], kicks = [];
   /* 歌詞の山場で背景が動く。場面の色（S.k）を動かし、光を足す */
-  const SPRAY = many(30, i => ({ an: i / 30 * 6.283 + R() * .2, v: R(.6, 1.2), s: R(.25, .6), c: i % 3 }));
-  function momentFx(S, t, a) { for (const [mt, kind] of moments) { const u = t - mt; if (u < 0 || u > 2.8) continue; const q = u / 2.8, bell = Math.sin(Math.PI * q);
+  const SPRAY = many(44, i => ({ an: i / 44 * 6.283 + R() * .2, v: R(.5, 1.25), s: R(.5, 1.1), c: i % 3 }));
+  function momentFx(S, t, a) { for (const [mt, kind] of [...moments, ...kicks]) { const u = t - mt; if (u < 0 || u > 2.8) continue; const q = u / 2.8, bell = Math.sin(Math.PI * q);
     if (kind === 'flash') { const e = Math.exp(-u * 4) * calm; S.k = S.k.map(x => x * (1 + .7 * e)); mid.put(0, 4, -7, 16, 16, 0, GLOW, 1, .97, .9, a * e * .35, true); }
     else if (kind === 'dark') S.k = S.k.map((x, i) => x * (1 - (i === 2 ? .22 : .38) * bell));
     else if (kind === 'rays') for (let i = 0; i < 14; i++) { const an = i / 14 * 6.283 + u * .12; back.put(Math.cos(an) * 30, 8 + Math.sin(an) * 30, -93, 60, 3.2, an, TAIL, 1, .92, .7, a * bell * .2, true); }
     else if (kind === 'bell') { const r = 4 + u * 16; back.put(-1.9, 6, -60, r, r, 0, GLOW, 1, .9, .6, a * (1 - q) * .3, true); mid.put(-1.9, 4.5, -15, 2 + u * 3, 2 + u * 3, 0, GLOW, 1, .88, .5, a * Math.exp(-u * 2.5) * .6, true); }
-    else for (const o of SPRAY) { const g = 1 - (1 - Math.min(1, u / 1.8)) ** 2, r = (1 + g * 7.5) * o.v; mid.put(Math.cos(o.an) * r * .75, 3.6 + Math.sin(o.an) * r - 1.6 * q * q, -6, o.s, o.s, 0, GLOW, 1, [.9, .97, .75][o.c], [.5, .9, .7][o.c], a * (1 - q) * .9, true); } } }
+    else { const e = Math.exp(-u * 3); mid.put(0, 3.6, -6.5, 5 + u * 5, 5 + u * 5, 0, GLOW, 1, .95, .8, a * e * .5, true); S.k = S.k.map(x => x * (1 + .18 * e * calm)); for (const o of SPRAY) { const g = 1 - (1 - Math.min(1, u / 1.8)) ** 2, r = (1 + g * 7.5) * o.v; mid.put(Math.cos(o.an) * r * .75, 3.6 + Math.sin(o.an) * r - 1.6 * q * q, -6, o.s, o.s, 0, GLOW, 1, [.9, .97, .75][o.c], [.5, .9, .7][o.c], a * (1 - q), true); mid.put(Math.cos(o.an) * r * .75, 3.6 + Math.sin(o.an) * r - 1.6 * q * q, -6, o.s * .35, o.s * .35, 0, DISC, 1, 1, .95, a * (1 - q) * .9); } } } }
   /* 掛け合いの曲で、いま役A・役Bがどれだけ歌っているか（0〜1）。切り替わりは1.2秒かけてなめらかに */
   const LV = { '-1': [0, 0], 0: [1, 0], 1: [0, 1], 2: [1, 1] }, whoAt = t => { if (!duet) return null; let i = -1; while (i + 1 < duet.length && duet[i + 1][0] <= t) i++; if (i < 0) return [0, 0]; const to = LV[duet[i][1]], from = i ? LV[duet[i - 1][1]] : [0, 0], k = smooth((t - duet[i][0]) / 1.2); return [mix(from[0], to[0], k), mix(from[1], to[1], k)]; };
   const at = t => { let i = 0; while (i + 1 < list.length && list[i + 1].t - IN <= t) i++; return i; };
@@ -190,9 +190,9 @@ export function createWorld(sc, rd, PART_COLOR) {
     for (const [n, o] of Object.entries(S.cards)) { const twin = ctx.other?.cards[n], al = o.al * (n === 'sky' && isOld ? 1 : twin ? a : a), mv = twin ? 0 : (isOld ? -Math.abs(o.from) * down : o.from * off); o.g.position.y += mv * calm; o.g.visible = al > .004; o.mat.uniforms.a.value = al; o.mat.uniforms.k.value.set(...S.k).multiplyScalar(o.dim ?? 1); o.m.renderOrder = o.order + (isOld ? 0 : .3); }
   }
   return {
-    rig, uni, end: () => end,
+    rig, uni, end: () => end, kick: t => { kicks = [...kicks.slice(-3), [t, 'burst']]; },
     // 曲の場面の表を渡し、最初の2つを読み終えるまで待つ
-    async prepare(scenes, length, who, mom) { duet = Array.isArray(who) && who.length ? who : null; moments = Array.isArray(mom) ? mom : []; list = (scenes || []).filter(s => NAMES.includes(s.bg)); if (!list.length) list = [{ t: 0, bg: 'isles', cue: [] }]; end = length || 1e9; shown = null; const a = [load(list[0].bg)]; if (list[1]) a.push(load(list[1].bg)); await Promise.all(a.map(s => s.done)); },
+    async prepare(scenes, length, who, mom) { duet = Array.isArray(who) && who.length ? who : null; moments = Array.isArray(mom) ? mom : []; kicks = []; list = (scenes || []).filter(s => NAMES.includes(s.bg)); if (!list.length) list = [{ t: 0, bg: 'isles', cue: [] }]; end = length || 1e9; shown = null; const a = [load(list[0].bg)]; if (list[1]) a.push(load(list[1].bg)); await Promise.all(a.map(s => s.done)); },
     render(t, ctx, voice) {
       const i = at(t), S = load(list[i].bg), next = list[i + 1] && load(list[i + 1].bg), prev = i && list[i - 1].bg !== list[i].bg ? store.get(list[i - 1].bg) : null, q = i ? clamp((t - list[i].t + IN) / LEN) : 1; for (const b of batches) b.start(); page.visible = staff.visible = false; for (const s of store.values()) { for (const o of Object.values(s.cards)) o.g.visible = false; if (s.crowd) s.crowd.m.visible = false; }
       let choir = 0; const has = s => s.crowd && s.name !== 'elders' ? 1 : 0;
