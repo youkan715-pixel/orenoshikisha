@@ -12,5 +12,6 @@ export function parseSong(text) {
   const okChart = c => Array.isArray(c) && c.length && c.every(okNote);
   if (!okText || !['easy', 'hard'].every(k => okChart(s.charts?.[k])) || (s.charts.expert !== undefined && !okChart(s.charts.expert))) throw new Error('曲ファイルの中身に抜けや誤りがあります。作り直したファイルを使ってください。');
   if (s.scenes !== undefined && !(Array.isArray(s.scenes) && s.scenes.every((c, i, l) => num(c.t) && typeof c.bg === 'string' && (!i || c.t >= l[i - 1].t) && (c.cue === undefined || (Array.isArray(c.cue) && c.cue.every(num)))))) throw new Error('曲ファイルの背景の表に誤りがあります。作り直したファイルを使ってください。');
+  if (s.who !== undefined && !(Array.isArray(s.who) && s.who.every(w => Array.isArray(w) && num(w[0]) && [-1, 0, 1, 2].includes(w[1])))) throw new Error('曲ファイルの掛け合いの表に誤りがあります。作り直したファイルを使ってください。');
   return s;
 }

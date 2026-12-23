@@ -56,7 +56,7 @@ export function createStage(canvas) {
     tap(dir) { hit = { dir, age: 0 }; if (slots[dir].age > .2) slots[dir].age = .2; }, hold(dir, on) { slots[dir].held = on; },
     good(n) { slots[n.dir].age = 0; if (act[n.part] !== undefined) { act[n.part] = 0; low[n.part] = false; } }, bad(n) { if (low[n.part] !== undefined) low[n.part] = true; },
     reset() { hit = null; for (const s of slots) { s.age = 9; s.held = false; } for (const n of names) { act[n] = 9; low[n] = false; } },
-    render(t, dt, { notes = [], lead = 1.6, beat = { i: 0, of: 2, phase: 0 }, power = .6 }) {
+    render(t, dt, { notes = [], lead = 1.6, beat = { i: 0, of: 2, phase: 0 }, power = .6, drive = .6 }) {
       if (hit && (hit.age += dt) > .5) hit = null; man.userData.update(dt, beat, hit);
       for (const s of slots) { s.age += dt; const q = s.held ? 1 : clamp(1 - s.age / .35); s.fill.material.opacity = .16 + .6 * q; s.halo.material.opacity = .9 * q; s.halo.scale.setScalar(1 + (s.held ? .15 * Math.sin(t * 14) : (1 - q) * .5)); }
       let k = 0, li = 0, prev = null; for (const { note: n, held } of notes) { if (k >= POOL) break; const o = pool[k++], twin = prev && prev.note.t === n.t ? prev : notes[k]?.note.t === n.t ? notes[k] : null, v = clamp(1 - (n.t - t) / lead, -.2, 1.06), al = smooth(v / .22), col = PART_COLOR[n.part]; o.g.visible = !held && v < 1.05; o.g.position.copy(pos(n.dir, Math.min(v, 1.05))); o.g.scale.setScalar(size(v)); const piano = n.part === 'P'; o.dia.visible = piano; o.head.visible = o.rim.visible = !piano; for (const c of o.dia.children) c.material.opacity = al; // ピアノは白いひし形、歌は色つきの丸
@@ -66,8 +66,8 @@ export function createStage(canvas) {
         if (o.tail.visible) { const a = pos(n.dir, held ? 1 : Math.min(1, v)), b = pos(n.dir, clamp(1 - (n.t + n.dur - t) / lead)), vb = clamp(1 - (n.t + n.dur - t) / lead), d = V(DIR[n.dir].y, -DIR[n.dir].x, 0), p = o.tail.geometry.attributes.position, wa = .22 * size(held ? 1 : Math.min(1, v)), wb = .22 * size(vb); /* 長押しの帯は太く、終わりに輪を付ける（2026-12-22 ユーザー「長押しのノーツ」） */ o.cap.visible = vb > .01 && vb < 1; o.cap.position.copy(b); o.cap.scale.setScalar(size(vb) * .8); o.cap.material.opacity = held ? 1 : al; [[a, wa], [a, -wa], [b, wb], [b, -wb]].forEach(([q, s], i) => p.setXYZ(i, q.x + d.x * s, q.y + d.y * s, q.z)); p.needsUpdate = true; o.tail.material.color.setHex(col); o.tail.material.opacity = held ? .95 : .72 * al; } else o.cap.visible = false; }
       for (; k < POOL; k++) pool[k].g.visible = pool[k].tail.visible = pool[k].cap.visible = false; for (; li < LINKS; li++) links[li].visible = false;
       for (const n of names) { act[n] += dt; voice[n].act = act[n]; voice[n].low = low[n]; }
-      world.render(t, { beat, power }, voice); rd.render(sc, cam);
+      world.render(t, { beat, power, drive }, voice); rd.render(sc, cam);
       if (dt > .024) slow++; if (++frames === 90) { if (slow > 40 && px > 1) { px = Math.max(1, px - .35); resize(); } frames = slow = 0; } // 重い端末では細かさを下げる
-    }, get pixel() { return px; }, info: rd.info, world, prepare: (scenes, length) => world.prepare(scenes, length),
+    }, get pixel() { return px; }, info: rd.info, world, prepare: (scenes, length, who) => world.prepare(scenes, length, who),
   };
 }
