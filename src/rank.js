@@ -1,7 +1,7 @@
 // みんなのスコアランキング。送り先はスプレッドシートに付けたスクリプト。電波がない時は送る分をためて、次につながった時に送る。
 import { rank as st } from './store.js';
 const q = new URLSearchParams(location.search), local = ['127.0.0.1', 'localhost'].includes(location.hostname);
-export const API = (local && q.get('api')) || ''; // 公開先の住所。空の間はランキングを出さない
+export const API = (local && q.get('api')) || 'https://script.google.com/macros/s/AKfycbwTNf4EGxcWYIZNgZdJi8w0UFWViZHZeknAO12eKnuUMMN8OcD3MsIPFoQRUihJJaML/exec'; // 集め役（スプシ「俺の指揮者（ランキング）」のスクリプト）の住所。空にするとランキングを出さない
 export const on = () => !!API;
 export const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 12);
 const pid = () => { if (!st.pid) st.pid = crypto.randomUUID?.() ?? `p${Date.now()}${Math.random().toString(36).slice(2, 12)}`; return st.pid; };
